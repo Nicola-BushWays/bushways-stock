@@ -317,7 +317,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-11-27b</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-11-29a</p>
 </header>
 
 <main>
@@ -2630,6 +2630,7 @@ const openListed = async (ev) => {
   } catch (e) { setStatus(""); showError(e); }
 };
 $("recent").addEventListener("click", openListed);
+$("read-warnings").addEventListener("click", openListed);
 $("unfinished").addEventListener("click", openListed);
 
 // --- Photos ---------------------------------------------------------------
@@ -2810,7 +2811,11 @@ function render(data) {
     (inv.photo_urls || [inv.photo_url]).map((u, i) => !u ? "" :
       `<div class="tile"><div class="k">Photo ${i + 1}</div><div class="v"><button type="button" class="secondary small" data-photo="${esc(u)}">View</button>
         ${!locked() && (inv.photo_urls || []).filter(Boolean).length > 1 ? `<button type="button" class="secondary small" data-split="${i + 1}">Different invoice</button>` : ""}</div></div>`).join("");
-  $("read-warnings").innerHTML = (data.read_warnings || []).map((w) => `<div class="read-warning">⚠ ${esc(w)}</div>`).join("");
+  $("read-warnings").innerHTML = (data.read_warnings || []).map((w) => `<div class="read-warning">⚠ ${esc(w)}</div>`).join("")
+    // The same invoice read twice (D-049).
+    + (data.other_copies || []).map((o) => `<div class="read-warning">⚠ <b>Already read:</b> ${esc(o.invoice_number)} from ${esc(o.supplier || "")}, read ${whenText(o.captured_at)}${o.captured?.name ? ` by ${esc(o.captured.name)}` : ""}, ${o.status === "accepted" ? "accepted" : "not yet accepted"}. `
+      + (locked() ? "Check the two aren't the same invoice twice (two pages read separately is fine)." : "This is probably the same invoice twice. Open the other copy to compare; if it's the same, press Discard this read.")
+      + ` <button type="button" class="secondary small" data-open="${o.id}">Open the other copy</button></div>`).join("");
   $("discard-read").hidden = locked();
 
   $("result").hidden = false;
@@ -3129,7 +3134,7 @@ function drawAcceptBar() {
   const inv = current.invoice;
   if (locked()) {
     $("accept-bar").innerHTML = `<span><b>Accepted</b> by ${esc(inv.accepter?.name || "")}, ${whenText(inv.accepted_at)}. This invoice is locked.`
-      + (inv.override_at ? ` The total didn't add up; accepted anyway by ${esc(inv.overrider?.name || "")}: “${esc(inv.override_reason || "")}”.` : "") + `</span>`
+      + (inv.override_at ? ` Accepted anyway by ${esc(inv.overrider?.name || "")}: “${esc(inv.override_reason || "")}”.` : "") + `</span>`
       + (canFixInvoice() ? ` <button type="button" class="secondary" id="reject-invoice">Reject</button>` : "");
     return;
   }
@@ -3139,6 +3144,15 @@ function drawAcceptBar() {
   const left = current.needs_review_count;
   const asked = current.lines.filter((l) => l.match_status === "flagged_new").length;
   const r = current.reconciliation;
+  const copy = (current.other_copies || []).find((o) => o.status === "accepted");
+  if (!left && copy && !inv.is_credit_note) {
+    const out = `${esc(copy.invoice_number)} is already in, accepted from a read ${whenText(copy.captured_at)}${copy.captured?.name ? ` by ${esc(copy.captured.name)}` : ""}.`;
+    $("accept-bar").innerHTML = notes + (canFixInvoice()
+      ? `<button type="button" id="accept-anyway">Accept anyway</button>
+         <span class="reason">${out} This read is almost certainly a second copy: press Discard this read. Accept it only if the supplier really used the same number twice; that needs a reason, which is kept.</span>`
+      : `<span class="reason">${out} This read is a second copy and can't be accepted: press Discard this read.</span>`);
+    return;
+  }
   if (!left && r.blocks) {
     const out = `The lines add up to BWP ${money(r.summed_total)} but the invoice total is BWP ${money(r.printed_total)}, out by BWP ${money(r.difference)}.`;
     $("accept-bar").innerHTML = notes + (canFixInvoice()
@@ -3163,7 +3177,9 @@ $("accept-bar").addEventListener("click", async (ev) => {
   const id = ev.target.id;
   if (id === "send-check" || id === "accept-anyway" || id === "reject-invoice") {
     const ask = id === "send-check" ? "What is wrong with this invoice? Whoever checks it will see your note."
-      : id === "accept-anyway" ? "Why accept it though the total doesn't add up? Your reason is kept on the invoice."
+      : id === "accept-anyway" ? ((current.other_copies || []).some((o) => o.status === "accepted")
+        ? "Why accept a second copy of an invoice that is already in? Your reason is kept on the invoice."
+        : "Why accept it though the total doesn't add up? Your reason is kept on the invoice.")
       : "Why reject it? It goes back to Not yet accepted with your reason, to be put right and accepted again.";
     const v = prompt(ask, "");
     if (v == null) return;
