@@ -240,6 +240,7 @@
   .st-line .st-name { flex: 1; min-width: 0; }
   #st-lines .st-line input { width: 84px; max-width: 84px; flex: none; text-align: right; font-size: 18px; padding: 8px; }
   .st-line input.bad { border-color: var(--bad); }
+  input.rc-qty.bad { border: 2px solid var(--bad); }
   .st-doubt { background: #fff3d6; padding: 8px; border-radius: 6px; }
   .st-group { font-weight: 700; margin-top: 14px; }
   .st-num { flex: none; width: 58px; text-align: right; }
@@ -317,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-11-29a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-11-29b</p>
 </header>
 
 <main>
@@ -4258,6 +4259,7 @@ function summarise() {
     else if (Number(v) !== Number(l.quantity_expected)) diff++;
     if ($("rcd-" + l.id)?.checked) damaged++;
     $("rcq-" + l.id)?.closest("tr").classList.toggle("diff", !!v && Number(v) !== Number(l.quantity_expected));
+    if (v && /^\d+(\.\d+)?$/.test(numText(v))) $("rcq-" + l.id).classList.remove("bad");
   }
   $("rc-summary").textContent = blank
     ? `${blank} line${blank > 1 ? "s" : ""} still to count.`
@@ -4316,7 +4318,19 @@ $("rc-confirm").addEventListener("click", async () => {
     damaged_quantity: $("rcd-" + l.id).checked ? numText($("rcdq-" + l.id).value) : null,
     damage_photo_data_url: $("rcd-" + l.id).checked ? rcPhotos.get(l.id) || null : null,
   }));
-  if (lines.some((l) => !/^\d+(\.\d+)?$/.test(l.quantity_received))) return rcProblem("Every received count must be a number, 0 or more.");
+  // Name the lines and outline their boxes: on a long sheet one empty box
+  // is hard to find (BRC sheet 48, Nicola, 2026-11-29).
+  const badQty = receiving.lines.filter((l, i) => !/^\d+(\.\d+)?$/.test(lines[i].quantity_received));
+  for (const l of receiving.lines) $("rcq-" + l.id).classList.toggle("bad", badQty.includes(l));
+  if (badQty.length) {
+    const names = badQty.slice(0, 5).map((l) => {
+      const typed = $("rcq-" + l.id).value.trim();
+      return `${l.stock_items ? l.stock_items.name : l.description}${typed ? ` (typed "${typed}")` : " (empty)"}`;
+    });
+    rcProblem(`Every received count must be a number, 0 or more. Type a number in the box outlined in red: ${names.join("; ")}${badQty.length > 5 ? ` and ${badQty.length - 5} more` : ""}. If none came, type 0.`);
+    $("rcq-" + badQty[0].id).scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
   const badDamage = lines.find((l) => l.damaged && (!(Number(l.damaged_quantity) > 0) || !String(l.damage_note || "").trim()));
   if (badDamage) return rcProblem("For each damaged line, say how many are damaged and describe the damage.");
   if (!confirm("Confirm this receipt? What arrived goes into the camp's stock, and the load sheet locks.")) return;
