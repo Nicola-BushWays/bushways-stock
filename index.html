@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-11-29b</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-01a</p>
 </header>
 
 <main>
@@ -1515,6 +1515,17 @@ function drawOrder() {
       : `<div class="muted">No ${o.kind === "camp" ? "load sheets for this camp" : "accepted invoices for this place"} since a week before the order was placed.</div>`) : ""}`;
 }
 
+// An item ordered in packs (D-050) is typed and shown in packs and kept in kg:
+// the order line holds kg, like stock, so the delivery check compares kg.
+const orPacked = (i) => Number(i.pack_kg) > 0;
+const orPacks = (i) => Math.round(Number(i.quantity) / Number(i.pack_kg) * 100) / 100;
+const orKg = (n) => `${Number(n).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 3 })} kg`;
+const orQtyText = (i) => orPacked(i) ? `${fmtQty(orPacks(i))} × ${i.pack} (≈ ${orKg(i.quantity)})` : fmtQty(i.quantity);
+// Weighed goods never come to the exact kg ordered: within the item's
+// tolerance counts as delivered (Delta's 0.97 kg for four 250 g blocks).
+const orDelivered = (i) => !orPacked(i) ? i.quantity - (i.delivered || 0)
+  : Math.abs(i.quantity - (i.delivered || 0)) <= i.quantity * (Number(i.tolerance_pct) || 10) / 100 ? 0 : i.quantity - (i.delivered || 0);
+
 function drawOrderLines() {
   const o = orData.order, draft = o.status === "draft", checked = orData.deliveries.length > 0;
   const sheet = $("or-sheet").value, q = $("or-search").value.trim().toLowerCase(), only = $("or-only").checked;
@@ -1523,10 +1534,12 @@ function drawOrderLines() {
   for (const i of rows) {
     const g = `${i.sheet} · ${i.category}`;
     if (g !== group) { html += `<tr><td colspan="${checked ? 6 : 4}" class="st-group">${esc(g)}</td></tr>`; group = g; }
-    const short = checked && i.quantity > 0 ? i.quantity - (i.delivered || 0) : 0;
-    html += `<tr><td>${esc(i.name)}</td><td class="sz">${esc(i.size)}</td><td class="num muted">${fmtQty(i.on_hand)}</td>
-      <td class="num">${draft ? `<input type="number" inputmode="decimal" min="0" step="any" value="${i.quantity || ""}" data-or-qty="${i.id}" style="width:72px;min-width:0" aria-label="Order">` : i.quantity ? `<b>${fmtQty(i.quantity)}</b>` : `<span class="muted">–</span>`}</td>
-      ${checked ? `<td class="num">${i.delivered ? fmtQty(i.delivered) : `<span class="muted">–</span>`}</td><td class="num">${short > 0 ? `<span class="sf-short">${fmtQty(short)} short</span>` : i.quantity && short < 0 ? `<span class="muted">${fmtQty(-short)} over</span>` : i.quantity ? `<span style="color:var(--ok)">✓</span>` : ""}</td>` : ""}</tr>`;
+    const short = checked && i.quantity > 0 ? orDelivered(i) : 0;
+    const packed = orPacked(i), unit = (n) => packed ? orKg(n) : fmtQty(n);
+    html += `<tr><td>${esc(i.name)}</td><td class="sz">${esc(packed ? i.pack : i.size)}</td><td class="num muted">${packed ? orKg(i.on_hand) : fmtQty(i.on_hand)}</td>
+      <td class="num">${draft ? `<input type="number" inputmode="decimal" min="0" step="any" value="${i.quantity ? (packed ? orPacks(i) : i.quantity) : ""}" data-or-qty="${i.id}" style="width:72px;min-width:0" aria-label="${packed ? "Order, packs" : "Order"}">${packed ? `<div class="muted" data-or-kg="${i.id}">packs${i.quantity ? ` ≈ ${orKg(i.quantity)}` : ""}</div>` : ""}`
+        : i.quantity ? `<b>${esc(orQtyText(i))}</b>` : `<span class="muted">–</span>`}</td>
+      ${checked ? `<td class="num">${i.delivered ? `${unit(i.delivered)}${packed ? `<div class="muted">≈ ${fmtQty(Math.round(i.delivered / i.pack_kg * 10) / 10)} packs</div>` : ""}` : `<span class="muted">–</span>`}</td><td class="num">${short > 0 ? `<span class="sf-short">${unit(short)} short</span>` : i.quantity && short < 0 ? `<span class="muted">${unit(-short)} over</span>` : i.quantity ? `<span style="color:var(--ok)">✓</span>` : ""}</td>` : ""}</tr>`;
   }
   $("or-lines").innerHTML = rows.length ? `<div class="table-wrap"><table class="sf-tbl"><thead><tr><th>Item</th><th class="sz">Size</th><th class="num">On hand</th><th class="num">${draft ? "Order" : "Ordered"}</th>${checked ? `<th class="num">Delivered</th><th class="num"></th>` : ""}</tr></thead><tbody>${html}</tbody></table></div>`
     : `<p class="muted">${only ? "Nothing ordered yet." : "No items match."}</p>`;
@@ -1538,9 +1551,12 @@ $("or-search").addEventListener("input", drawOrderLines);
 $("or-lines").addEventListener("input", (ev) => {
   const inp = ev.target.closest("[data-or-qty]");
   if (!inp) return;
-  const q = Math.max(0, Number(inp.value) || 0);
+  const typed = Math.max(0, Number(inp.value) || 0);
   const it = orData.items.find((i) => i.id === inp.dataset.orQty);
+  const q = it && orPacked(it) ? Math.round(typed * Number(it.pack_kg) * 1000) / 1000 : typed;
   if (it) it.quantity = q;
+  const kgNote = $("or-lines").querySelector(`[data-or-kg="${inp.dataset.orQty}"]`);
+  if (kgNote) kgNote.textContent = `packs${q ? ` ≈ ${orKg(q)}` : ""}`;
   orPending.set(inp.dataset.orQty, q);
   clearTimeout(orSaveTimer);
   orSaveTimer = setTimeout(orFlush, 1000);
@@ -1615,7 +1631,7 @@ async function orExcel() {
     let group = null;
     for (const i of orOrdered()) {
       if (i.sheet !== group) { ws.addRow([i.sheet]).font = { bold: true }; group = i.sheet; }
-      ws.addRow([i.name, i.size, i.category, i.quantity, ""]);
+      ws.addRow([i.name, orPacked(i) ? `${i.pack} (≈ ${orKg(i.quantity)})` : i.size, i.category, orPacked(i) ? orPacks(i) : i.quantity, ""]);
     }
   });
 }
@@ -1624,7 +1640,7 @@ function orPrint() {
   let rows = "", group = null;
   for (const i of orOrdered()) {
     if (i.sheet !== group) { rows += `<tr><td colspan="4" style="font-weight:bold;padding-top:10px">${esc(i.sheet)}</td></tr>`; group = i.sheet; }
-    rows += `<tr><td>${esc(i.name)}</td><td>${esc(i.size)}</td><td style="text-align:right">${fmtQty(i.quantity)}</td><td style="width:40px;border-bottom:1px solid #999"></td></tr>`;
+    rows += `<tr><td>${esc(i.name)}</td><td>${esc(orPacked(i) ? `${i.pack} (≈ ${orKg(i.quantity)})` : i.size)}</td><td style="text-align:right">${fmtQty(orPacked(i) ? orPacks(i) : i.quantity)}</td><td style="width:40px;border-bottom:1px solid #999"></td></tr>`;
   }
   const w = window.open("", "_blank");
   if (!w) return alert("Allow pop-ups for this page to print the order.");
@@ -3931,6 +3947,12 @@ $("ls-recent").addEventListener("click", async (ev) => {
 });
 
 const fmtQty = (n) => Number(n).toLocaleString("en-GB", { maximumFractionDigits: 3 });
+// Meat and cheese ordered in packs but kept in kg (D-050): "≈ 4 × 250 g block"
+// beside a kg figure, so a camp knows what to expect off the truck.
+function aboutPacks(it, kg) {
+  if (!(Number(it?.pack_kg) > 0) || !(Number(kg) > 0)) return "";
+  return `≈ ${fmtQty(Math.round(Number(kg) / Number(it.pack_kg) * 10) / 10)} × ${it.order_pack}`;
+}
 // A supplier shortage (Nicola, 2026-10-05, D-014): the storeman's count at
 // Base differs from what the invoice charged for. Highlighted for Base —
 // it's a credit note to chase. (An order shortage — camp ordered more
@@ -3973,7 +3995,7 @@ function drawSheet(data) {
     const rcvNote = rcv ? `<div class="${Number(rcv.quantity_received) !== Number(rcv.quantity_sent) ? "short" : "adj"}">camp received ${fmtQty(rcv.quantity_received)}${Number(rcv.quantity_received) < Number(rcv.quantity_sent) ? ` — ${fmtQty(rcv.quantity_sent - rcv.quantity_received)} short in transit, for Base to find` : Number(rcv.quantity_received) > Number(rcv.quantity_sent) ? " — more than sent" : ""}</div>${rcv.damaged ? `<div class="short">damaged${rcv.damage_note ? ": " + esc(rcv.damage_note) : ""}</div>` : ""}` : "";
     rows.push(`<tr>
       <td><b>${esc(it ? it.name : l.description)}</b>${rcvNote}</td>
-      <td>${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}</td>
+      <td>${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}${aboutPacks(it, l.quantity_expected) ? `<div class="muted">${esc(aboutPacks(it, l.quantity_expected))}</div>` : ""}</td>
       <td class="num"><b>${fmtQty(l.quantity_expected)}</b>${adjusted ? `<div class="adj">invoices: ${fmtQty(l.quantity_from_invoices)}</div>` : ""}</td>
       <td class="muted">${l.added_at ? `No invoice${l.added_from ? " · from " + esc(l.added_from) : ""} · added by ${esc(l.adder?.name || "")}` : sourceText(l)}${adjusted ? `<div class="adj">${esc(l.adjust_note || "")} — ${esc(l.adjuster?.name || "")}</div>` : ""}</td>
       <td>${draft ? `<span class="actions" style="margin:0">
@@ -4073,7 +4095,7 @@ async function sheetExcel(data) {
     for (const l of data.lines) {
       const it = l.stock_items, g = sheetGroup(l, "");
       if (g !== group) { ws.addRow(["", g]).font = { bold: true }; group = g; }
-      ws.addRow(["☐", it ? it.name : l.description, it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "", Number(l.quantity_expected), ""]);
+      ws.addRow(["☐", it ? it.name : l.description, (it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "") + (aboutPacks(it, l.quantity_expected) ? ` (${aboutPacks(it, l.quantity_expected)})` : ""), Number(l.quantity_expected), ""]);
     }
     ws.addRow([]);
     ws.addRow(["", "Checked by: ______________________   Date: ____________   Signature: ______________________"]);
@@ -4089,7 +4111,7 @@ function drawPrint(data) {
     const it = l.stock_items;
     const g = sheetGroup(l, "check off the truck");
     if (g !== group) { rows.push(`<tr class="group"><td colspan="5">${esc(g)}</td></tr>`); group = g; }
-    rows.push(`<tr><td class="box">☐</td><td>${esc(it ? it.name : l.description)}</td><td>${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}</td>
+    rows.push(`<tr><td class="box">☐</td><td>${esc(it ? it.name : l.description)}</td><td>${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}${aboutPacks(it, l.quantity_expected) ? `<br>${esc(aboutPacks(it, l.quantity_expected))}` : ""}</td>
       <td class="num">${fmtQty(l.quantity_expected)}</td><td class="num"></td></tr>`);
   }
   $("print-sheet").innerHTML = `
@@ -4170,13 +4192,13 @@ function openReceive(data) {
     const r = l.receipt;
     rows.push(done
       ? `<tr class="${r && Number(r.quantity_received) !== Number(r.quantity_sent) ? "diff" : ""}">
-          <td class="c-item"><b>${esc(it ? it.name : l.description)}</b></td><td class="c-size">${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}</td>
+          <td class="c-item"><b>${esc(it ? it.name : l.description)}</b></td><td class="c-size">${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}${aboutPacks(it, l.quantity_expected) ? `<div class="muted">${esc(aboutPacks(it, l.quantity_expected))}</div>` : ""}</td>
           <td class="num c-sent" data-label="Sent">${fmtQty(l.quantity_expected)}</td>
           <td class="num c-rec" data-label="Received"><b>${r ? fmtQty(r.quantity_received) : "—"}</b>${r && canCorrect() ? `<div><button type="button" class="secondary small" data-correct="${r.id}">Correct</button></div>` : ""}</td>
           <td class="c-dmg">${r?.damaged ? `<span class="short">${r.damaged_quantity ? fmtQty(r.damaged_quantity) + " damaged" : "Damaged"}</span> ${esc(r.damage_note || "")}${r.damage_photo_url ? `<div><img class="thumb" src="${esc(r.damage_photo_url)}" data-photo-url="${esc(r.damage_photo_url)}" alt="Damage photo"></div>` : ""}` : ""}
             ${(r?.stock_receipt_corrections || []).map((c) => `<div class="corr">Corrected ${fmtQty(c.old_quantity)} → ${fmtQty(c.new_quantity)} by ${esc(c.corrector?.name || "")}: ${esc(c.reason)}</div>`).join("")}</td></tr>`
       : `<tr data-line="${l.id}">
-          <td class="c-item"><b>${esc(it ? it.name : l.description)}</b></td><td class="c-size">${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}</td>
+          <td class="c-item"><b>${esc(it ? it.name : l.description)}</b></td><td class="c-size">${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}${aboutPacks(it, l.quantity_expected) ? `<div class="muted">${esc(aboutPacks(it, l.quantity_expected))}</div>` : ""}</td>
           <td class="num c-sent" data-label="Sent">${fmtQty(l.quantity_expected)}</td>
           <td class="num c-rec" data-label="Received"><input type="text" inputmode="decimal" class="rc-qty" id="rcq-${l.id}" data-sent="${l.quantity_expected}" placeholder="—" aria-label="Received"></td>
           <td class="c-dmg"><label style="display:inline-flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="rcd-${l.id}" data-damage="${l.id}"> Damaged</label>
