@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-07c</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-07d</p>
 </header>
 
 <main>
@@ -850,8 +850,10 @@
         </div>
         <div><button type="button" id="ls-build" disabled>Build load sheet</button></div>
         <div><button type="button" class="secondary" id="ls-hand" hidden>Add a not-stock item (no invoice)</button></div>
+        <div><button type="button" class="secondary" id="ls-check-btn" hidden>Check against order</button></div>
       </div>
       <div class="status" id="ls-waiting"></div>
+      <div id="ls-check"></div>
       <div id="ls-pick"></div>
       <div id="ls-error"></div>
     </section>
@@ -4073,6 +4075,10 @@ function drawWaiting() {
     : `Nothing waiting for this camp.${draft ? ` Draft load sheet ${draft.number} is open below.` : ""}`;
   $("ls-build").disabled = !n;
   $("ls-hand").hidden = !loc || RECEIVE_ON_ACCEPT_AT.has(loc);
+  $("ls-check-btn").hidden = !loc || RECEIVE_ON_ACCEPT_AT.has(loc) || (!n && !draft);
+  // Another camp closes the check; the same camp's is fetched again, as a build or change to the draft moves lines.
+  if (lsCheck && (lsCheck.loc !== loc || $("ls-check-btn").hidden)) { lsCheck = null; $("ls-check").innerHTML = ""; $("ls-check-btn").textContent = "Check against order"; }
+  else if (lsCheck) loadOrderCheck(lsCheck.data.order?.id || "");
   // Base, Safaris and CEC need no load sheet (D-031): their invoices go
   // straight into stock. Anything still waiting was accepted before that.
   const direct = RECEIVE_ON_ACCEPT_AT.has(loc);
@@ -4114,7 +4120,61 @@ async function drawPick() {
       </div>`).join("")}</div></div>`).join("");
   pickCount();
 }
+// Checking the camp's order before the load sheet (D-056): what was ordered
+// against what's ticked here and what's on the draft. Shows only.
+let lsCheck = null; // { loc, data }
+async function loadOrderCheck(orderId = "") {
+  const loc = $("ls-camp").value;
+  $("ls-check").innerHTML = `<div class="muted">Checking…</div>`;
+  try {
+    const data = await api("order_check", { query: `&location_id=${loc}${orderId ? `&order_id=${orderId}` : ""}` });
+    if ($("ls-camp").value !== loc) return;
+    lsCheck = { loc, data };
+    $("ls-check-btn").textContent = "Hide order check";
+    drawOrderCheck();
+  } catch (e) { $("ls-check").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+function drawOrderCheck() {
+  if (!lsCheck) return;
+  const d = lsCheck.data, camp = locations.find((l) => l.id === lsCheck.loc)?.name || "This camp";
+  if (!d.orders.length) { $("ls-check").innerHTML = `<div class="tile" style="margin-top:10px">${esc(camp)} has no placed order to check against. Orders are made on the Orders tab.</div>`; return; }
+  // What's going: the build list's ticked lines (all of them before it has drawn), and the draft.
+  const boxes = [...document.querySelectorAll("[data-pick-line]")];
+  const ticked = boxes.length ? new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.pickLine)) : null;
+  const going = new Map(Object.entries(d.on_draft));
+  for (const w of d.waiting) if (!ticked || ticked.has(w.line_id)) going.set(w.stock_item_id, (going.get(w.stock_item_id) || 0) + w.units);
+  const amount = (i, n) => orPacked(i) ? orKg(n) : fmtQty(n);
+  let html = "", group = null, short = 0, over = 0;
+  const head = (g) => { if (g !== group) { html += `<tr><td colspan="4" class="st-group">${esc(g)}</td></tr>`; group = g; } };
+  for (const i of d.items) {
+    head(`${i.sheet} · ${i.category}`);
+    const got = going.get(i.id) || 0;
+    const diff = orDelivered({ ...i, delivered: got });
+    if (diff > 0) short++; else if (diff < 0) over++;
+    html += `<tr${diff > 0 ? ` style="background:var(--bad-bg, #fbebeb)"` : ""}><td>${esc(i.name)}${i.size ? ` <span class="muted">· ${esc(orPacked(i) ? i.pack : i.size)}</span>` : ""}</td>
+      <td class="num">${esc(orQtyText(i))}</td><td class="num">${got ? amount(i, got) : `<span class="muted">–</span>`}</td>
+      <td class="num">${diff > 0 ? `<span class="sf-short">${amount(i, diff)} short</span>` : diff < 0 ? `<span class="muted">${amount(i, -diff)} over</span>` : `<span style="color:var(--ok)">✓</span>`}</td></tr>`;
+  }
+  const extra = d.others.filter((i) => going.get(i.id) > 0);
+  if (extra.length) {
+    group = null; html += `<tr><td colspan="4" class="st-group">Going, but not on the order</td></tr>`;
+    for (const i of extra) html += `<tr style="background:var(--warn-bg, #f9eeda)"><td>${esc(i.name)}${i.size ? ` <span class="muted">· ${esc(i.size)}</span>` : ""} <span class="muted">· ${esc(i.sheet)}</span></td>
+      <td class="num"><span class="muted">–</span></td><td class="num">${amount(i, going.get(i.id))}</td><td class="num muted">not ordered</td></tr>`;
+  }
+  const o = d.order;
+  const pickOrder = d.orders.length > 1 ? `<select id="ls-check-order" style="min-width:0;width:auto">${d.orders.map((x) => `<option value="${x.id}"${x.id === o.id ? " selected" : ""}>Order ${x.number}${x.placed_at ? " · placed " + new Date(x.placed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : ""}</option>`).join("")}</select>` : `<strong>Order ${o.number}</strong>`;
+  $("ls-check").innerHTML = `<div class="tile" style="margin-top:10px">${pickOrder} <span class="muted">· ${esc(camp)}${o.placed_at ? ` · placed ${new Date(o.placed_at).toLocaleDateString("en-GB")} by ${esc(o.placed_by)}` : ""}${o.needed_by ? ` · needed by ${sfDate(o.needed_by)}` : ""}</span>
+    <div class="hint">What the camp ordered against what's ticked below${d.draft ? ` and what's on draft load sheet ${d.draft.number}` : ""}. ${short ? `${short} item${short === 1 ? "" : "s"} short` : "Nothing short"}${over ? `, ${over} over` : ""}${extra.length ? `, ${extra.length} not ordered` : ""}. Not-stock lines (fruit, veg, fresh) aren't on orders and aren't compared.</div>
+    <div class="table-wrap"><table class="sf-tbl"><thead><tr><th>Item</th><th class="num">Ordered</th><th class="num">Going</th><th class="num"></th></tr></thead><tbody>${html}</tbody></table></div></div>`;
+}
+$("ls-check-btn").addEventListener("click", () => {
+  if (lsCheck) { lsCheck = null; $("ls-check").innerHTML = ""; $("ls-check-btn").textContent = "Check against order"; return; }
+  loadOrderCheck();
+});
+$("ls-check").addEventListener("change", (ev) => { if (ev.target.id === "ls-check-order") loadOrderCheck(ev.target.value); });
+
 function pickCount() {
+  drawOrderCheck();
   const ticked = document.querySelectorAll("[data-pick-line]:checked").length;
   document.querySelectorAll("[data-pick-inv]").forEach((box) => {
     const mine = [...document.querySelectorAll(`[data-pick-line][data-of="${box.dataset.pickInv}"]`)];
