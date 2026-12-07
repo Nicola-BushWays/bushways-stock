@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-01a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-07c</p>
 </header>
 
 <main>
@@ -541,7 +541,7 @@
    <div id="view-orders" hidden>
     <section class="card" id="or-list-card">
       <h2>Orders</h2>
-      <p class="muted">Make an order from a stock list: a camp's order to Base, or Base's order from a supplier. Type how many of each item, with what's on hand shown beside it. Quantities are single units, as stock is counted.</p>
+      <p class="muted">Make an order from a stock list: an order to Base, or an order from a supplier. Type how many of each item. <b>On hand</b> is what the records hold; it doesn't drop as stock is used until the month-end count. <b>Counted</b> is what was on the shelf at the latest count handed in, with its date: do a mid-month count first and order from that. Quantities are single units, as stock is counted.</p>
       <div class="row">
         <div><label for="or-kind">Kind of order</label><select id="or-kind"><option value="camp">Camp order to Base</option><option value="supplier">Order from a supplier</option></select></div>
         <div><label for="or-camp">For</label><select id="or-camp"></select></div>
@@ -566,6 +566,12 @@
         <div style="flex:2 1 200px"><label for="or-search">Search</label><input type="search" id="or-search" placeholder="Item name"></div>
         <div><label style="display:flex;gap:8px;align-items:center;margin-top:22px"><input type="checkbox" id="or-only" style="min-width:0"> Only what's ordered</label></div>
       </div>
+      <div class="accept-bar" id="or-import-bar" hidden>
+        <button type="button" class="secondary" id="or-import-btn">Upload from Excel</button>
+        <input type="file" id="or-import-file" accept=".xlsx" hidden>
+        <span class="muted">Fill this order from the camp's own Excel order sheet.</span>
+      </div>
+      <div id="or-import"></div>
       <div id="or-lines" style="margin-top:10px"></div>
       <div class="accept-bar" id="or-bar"></div>
       <div id="or-deliveries"></div>
@@ -613,11 +619,19 @@
 
    <!-- Allocate: cost centres for Dext (D-028), Nicola, Mark and Seth only -->
    <div id="view-allocate" hidden>
-    <section class="card">
+    <section class="card" id="al-list-card">
       <h2>Invoices to allocate</h2>
       <p class="muted">Give each line its company and account code. The codes are printed as a band across the top of the photo, in amounts excluding VAT, ready for Dext. Load sheets and receiving don't wait for this.</p>
       <div class="recent-list" id="al-list"><span class="muted">Loading…</span></div>
       <div id="al-error"></div>
+      <div class="accept-bar"><button type="button" class="secondary" id="al-dext-open">My Dext addresses</button></div>
+    </section>
+    <section class="card" id="al-dext-card" hidden>
+      <h2>My Dext addresses</h2>
+      <p class="muted">Allocate emails the stamped photo to your own Extract by Email address for each Dext company on the invoice, so it is yours in Dext. Copy each address from Dext and paste it here. Once saved it is only ever shown shortened, and nobody else can see it.</p>
+      <div id="al-dext-list"><span class="muted">Loading…</span></div>
+      <div id="al-dext-error"></div>
+      <div class="accept-bar"><button type="button" class="secondary" id="al-dext-close">Close</button></div>
     </section>
     <section class="card" id="al-card" hidden>
       <h2 id="al-title"></h2>
@@ -1487,6 +1501,7 @@ function showOrder() {
   const sheets = [...new Set(orData.items.map((i) => i.sheet))];
   $("or-sheet").innerHTML = `<option value="">Everything</option>` + sheets.map((sh) => `<option>${esc(sh)}</option>`).join("");
   $("or-search").value = ""; $("or-only").checked = orData.order.status !== "draft";
+  $("or-import").innerHTML = ""; orImport = null;
   window.scrollTo({ top: 0 });
   drawOrder();
 }
@@ -1500,6 +1515,7 @@ function drawOrder() {
   $("or-ed-supplier-box").hidden = o.kind !== "supplier";
   $("or-ed-supplier").value = o.supplier || ""; $("or-ed-needed").value = o.needed_by || ""; $("or-ed-note").value = o.note || "";
   for (const id of ["or-ed-supplier", "or-ed-needed", "or-ed-note"]) $(id).disabled = o.status === "complete";
+  $("or-import-bar").hidden = !draft;
   drawOrderLines();
   $("or-bar").innerHTML = (draft ? `<button type="button" data-or-do="placed">Place order</button><button type="button" class="secondary" data-or-do="discard">Discard</button>`
     : o.status === "placed" ? `<button type="button" data-or-do="complete">Mark complete</button>${orData.deliveries.length ? "" : `<button type="button" class="secondary" data-or-do="draft">Back to draft</button>`}`
@@ -1526,6 +1542,9 @@ const orQtyText = (i) => orPacked(i) ? `${fmtQty(orPacks(i))} × ${i.pack} (≈ 
 const orDelivered = (i) => !orPacked(i) ? i.quantity - (i.delivered || 0)
   : Math.abs(i.quantity - (i.delivered || 0)) <= i.quantity * (Number(i.tolerance_pct) || 10) / 100 ? 0 : i.quantity - (i.delivered || 0);
 
+// The day of the latest count beside each item (D-054), as "12 Dec".
+const orCountedOn = (d) => d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "";
+
 function drawOrderLines() {
   const o = orData.order, draft = o.status === "draft", checked = orData.deliveries.length > 0;
   const sheet = $("or-sheet").value, q = $("or-search").value.trim().toLowerCase(), only = $("or-only").checked;
@@ -1533,15 +1552,16 @@ function drawOrderLines() {
   let html = "", group = null;
   for (const i of rows) {
     const g = `${i.sheet} · ${i.category}`;
-    if (g !== group) { html += `<tr><td colspan="${checked ? 6 : 4}" class="st-group">${esc(g)}</td></tr>`; group = g; }
+    if (g !== group) { html += `<tr><td colspan="${checked ? 7 : 5}" class="st-group">${esc(g)}</td></tr>`; group = g; }
     const short = checked && i.quantity > 0 ? orDelivered(i) : 0;
     const packed = orPacked(i), unit = (n) => packed ? orKg(n) : fmtQty(n);
     html += `<tr><td>${esc(i.name)}</td><td class="sz">${esc(packed ? i.pack : i.size)}</td><td class="num muted">${packed ? orKg(i.on_hand) : fmtQty(i.on_hand)}</td>
+      <td class="num">${i.counted == null ? `<span class="muted">–</span>` : `<b>${packed ? orKg(i.counted) : fmtQty(i.counted)}</b><div class="muted">${esc(orCountedOn(i.counted_on))}</div>`}</td>
       <td class="num">${draft ? `<input type="number" inputmode="decimal" min="0" step="any" value="${i.quantity ? (packed ? orPacks(i) : i.quantity) : ""}" data-or-qty="${i.id}" style="width:72px;min-width:0" aria-label="${packed ? "Order, packs" : "Order"}">${packed ? `<div class="muted" data-or-kg="${i.id}">packs${i.quantity ? ` ≈ ${orKg(i.quantity)}` : ""}</div>` : ""}`
         : i.quantity ? `<b>${esc(orQtyText(i))}</b>` : `<span class="muted">–</span>`}</td>
       ${checked ? `<td class="num">${i.delivered ? `${unit(i.delivered)}${packed ? `<div class="muted">≈ ${fmtQty(Math.round(i.delivered / i.pack_kg * 10) / 10)} packs</div>` : ""}` : `<span class="muted">–</span>`}</td><td class="num">${short > 0 ? `<span class="sf-short">${unit(short)} short</span>` : i.quantity && short < 0 ? `<span class="muted">${unit(-short)} over</span>` : i.quantity ? `<span style="color:var(--ok)">✓</span>` : ""}</td>` : ""}</tr>`;
   }
-  $("or-lines").innerHTML = rows.length ? `<div class="table-wrap"><table class="sf-tbl"><thead><tr><th>Item</th><th class="sz">Size</th><th class="num">On hand</th><th class="num">${draft ? "Order" : "Ordered"}</th>${checked ? `<th class="num">Delivered</th><th class="num"></th>` : ""}</tr></thead><tbody>${html}</tbody></table></div>`
+  $("or-lines").innerHTML = rows.length ? `<div class="table-wrap"><table class="sf-tbl"><thead><tr><th>Item</th><th class="sz">Size</th><th class="num">On hand</th><th class="num">Counted</th><th class="num">${draft ? "Order" : "Ordered"}</th>${checked ? `<th class="num">Delivered</th><th class="num"></th>` : ""}</tr></thead><tbody>${html}</tbody></table></div>`
     : `<p class="muted">${only ? "Nothing ordered yet." : "No items match."}</p>`;
 }
 for (const id of ["or-sheet", "or-only"]) $(id).addEventListener("change", drawOrderLines);
@@ -1610,6 +1630,162 @@ $("or-card").addEventListener("click", async (ev) => {
     }
     if (t.dataset.orUnlink) { orData = await api("order_delivery", { body: { order_id: o.id, remove: t.dataset.orUnlink } }); drawOrder(); return; }
   } catch (e) { say(e.message); }
+});
+
+// --- Orders from Excel (D-055) ---------------------------------------------------
+// The camps' order sheets differ: a tab per section; the item with or without
+// a category or SKU beside it; two lists side by side; sometimes two ORDER
+// columns; some put the quantity under TOP UP instead (Sango's staff rations).
+// On each tab the header row is the one with an ORDER (or TOP UP) column; each
+// reads the item from the column before the nearest Size to its left, or else
+// from the column with the most different words. Where a line has two ORDER
+// columns filled, the right-hand one is taken; TOP UP counts only when the
+// line has nothing under ORDER.
+let orImport = null; // { sheets: [{ name, rows, use }] } then, matched, { rows, items }
+const OR_SIZE = /^\s*(\d+([.,]\d+)?\s*(g|kg|ml|l|lt|ltr|litres?|'s|s)\b|each|ea|pkt|pack|packet|set|roll|tin|kg|punnet|bag|box|bottle|dozen)/i;
+const orCell = (v) => v == null || v instanceof Date ? null : typeof v === "object" ? (v.result ?? (v.richText ? v.richText.map((r) => r.text).join("") : v.text ?? null)) : v;
+const OR_NOT_YET = /veg|fruit|ration/i;
+const orNum = (v) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+
+function orReadSheet(ws) {
+  const grid = [];
+  ws.eachRow({ includeEmpty: true }, (row, r) => { const a = []; row.eachCell({ includeEmpty: true }, (c, i) => { a[i - 1] = orCell(c.value); }); grid[r - 1] = a; });
+  const norm = (v) => String(v ?? "").trim().toLowerCase().replace(/0/g, "o");
+  let h = -1;
+  const qtyHead = (v) => norm(v) === "order" || norm(v).replace(/\s+/g, "") === "topup";
+  for (let r = 0; r < Math.min(grid.length, 15) && h < 0; r++) if ((grid[r] || []).some(qtyHead)) h = r;
+  if (h < 0) return [];
+  const head = grid[h], data = grid.slice(h + 1);
+  const cols = (word) => head.map((v, i) => norm(v) === word ? i : -1).filter((i) => i >= 0);
+  const sizes = cols("size");
+  const isText = (v) => typeof v === "string" && /[a-z]/i.test(v);
+  const groups = new Map();
+  const tops = head.map((v, i) => norm(v).replace(/\s+/g, "") === "topup" ? i : -1).filter((i) => i >= 0);
+  for (const o of [...cols("order"), ...tops]) {
+    const s = sizes.filter((c) => c < o).pop();
+    let g;
+    if (s != null && s > 0) g = { name: s - 1, size: s };
+    else {
+      let best = -1, most = 0;
+      for (let c = 0; c < o; c++) {
+        const n = new Set(data.map((r) => r?.[c]).filter(isText).map((v) => v.trim().toLowerCase())).size;
+        if (n > most) { best = c; most = n; }
+      }
+      if (best < 0) continue;
+      const next = data.map((r) => r?.[best + 1]).filter((v) => v != null && v !== "");
+      g = { name: best, size: next.length && next.filter((v) => OR_SIZE.test(String(v))).length > next.length / 2 ? best + 1 : null };
+    }
+    const k = `${g.name}|${g.size}`;
+    if (!groups.has(k)) groups.set(k, { ...g, orders: [], tops: [] });
+    groups.get(k)[tops.includes(o) ? "tops" : "orders"].push(o);
+  }
+  const rows = [];
+  for (const g of groups.values()) {
+    for (const r of data) {
+      const name = r?.[g.name];
+      if (!isText(name) || /^total/i.test(name.trim())) continue;
+      const q = g.orders.map((c) => orNum(r[c])).filter((n) => n > 0).pop() ?? g.tops.map((c) => orNum(r[c])).filter((n) => n > 0).pop();
+      if (!q) continue;
+      const size = g.size == null || r[g.size] == null ? null : String(r[g.size]).trim();
+      rows.push({ name: name.replace(/\s+/g, " ").trim(), size: size || null, qty: q });
+    }
+  }
+  return rows;
+}
+
+$("or-import-btn").addEventListener("click", () => $("or-import-file").click());
+$("or-import-file").addEventListener("change", async () => {
+  const f = $("or-import-file").files[0];
+  $("or-import-file").value = "";
+  if (!f) return;
+  $("or-import").innerHTML = `<div class="muted">Reading ${esc(f.name)}…</div>`;
+  try {
+    await loadExcelJs();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await f.arrayBuffer());
+    // A hidden tab isn't in use: KGH keeps last year's weekly orders hidden.
+    const sheets = wb.worksheets.filter((ws) => !ws.state || ws.state === "visible")
+      .map((ws) => ({ name: ws.name, rows: orReadSheet(ws) })).filter((s) => s.rows.length);
+    if (!sheets.length) throw new Error("No ORDER column with quantities was found on any tab of that file that is showing in Excel.");
+    // Fruit and veg and rations aren't ordered through Stock yet (Nicola,
+    // 2026-12-07): those tabs start unticked.
+    orImport = { file: f.name, sheets: sheets.map((s) => ({ ...s, use: !OR_NOT_YET.test(s.name) })) };
+    drawOrImportSheets();
+  } catch (e) { $("or-import").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+});
+
+function drawOrImportSheets() {
+  $("or-import").innerHTML = `<div class="tile" style="margin-top:10px"><strong>${esc(orImport.file)}</strong>
+    <div class="hint">Tick the tabs to take the order from. Tabs hidden in Excel are left out, and fruit and veg and ration tabs start unticked.</div>
+    ${orImport.sheets.map((s, i) => `<label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-or-imp-sheet="${i}" ${s.use ? "checked" : ""} style="min-width:0">
+      ${esc(s.name)} <span class="muted">· ${s.rows.length} line${s.rows.length === 1 ? "" : "s"} ordered</span></label>`).join("")}
+    <div class="accept-bar"><button type="button" id="or-imp-match">Match these lines</button><button type="button" class="secondary" id="or-imp-cancel">Cancel</button></div></div>`;
+}
+
+function drawOrImportRows() {
+  const { rows, items } = orImport;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const label = (i) => `${i.name}${i.size ? " · " + i.size : ""}`;
+  // The camp's own list by sheet, then the rest of the catalogue it may use.
+  const camp = orData.order.location;
+  const group = (list, head) => [...new Set(list.map((i) => i.sheet))].map((g) => `<optgroup label="${esc(head(g))}">${list.filter((i) => i.sheet === g).map((i) => `<option value="${i.id}">${esc(label(i))}</option>`).join("")}</optgroup>`).join("");
+  const all = group(items.filter((i) => !i.off_list), (g) => g) + group(items.filter((i) => i.off_list), (g) => `${g}, not on ${camp}'s list yet`);
+  const make = session.person.can_create_item ? `<option value="new">+ New stock item…</option>` : "";
+  const open = rows.filter((r) => !r.skip && !r.stock_item_id).length;
+  let html = "", sheet = null;
+  rows.forEach((r, n) => {
+    if (r.sheet !== sheet) { html += `<tr><td colspan="4" class="st-group">${esc(r.sheet)}</td></tr>`; sheet = r.sheet; }
+    const it = byId.get(r.stock_item_id);
+    const tone = r.skip || r.stock_item_id ? (r.status === "suggested" && !r.confirmed ? "background:var(--warn-bg, #f9eeda)" : "") : "background:var(--bad-bg, #fbebeb)";
+    const sug = r.candidates?.length ? `<optgroup label="Suggested">${r.candidates.map((id) => byId.get(id)).filter(Boolean).map((i) => `<option value="${i.id}">${esc(label(i))}</option>`).join("")}</optgroup>` : "";
+    html += `<tr style="${tone}"><td>${esc(r.name)}${r.size ? ` <span class="muted">· ${esc(r.size)}</span>` : ""}</td>
+      <td class="num">${fmtQty(r.qty)}${it?.pack ? `<div class="muted">× ${esc(it.pack)}</div>` : ""}</td>
+      <td><select data-or-imp-row="${n}" style="min-width:0;width:100%"><option value="">Choose…</option><option value="skip"${r.skip ? " selected" : ""}>Leave out</option>${make}${sug}${all}</select>${it?.off_list ? `<div class="muted">Not on ${esc(camp)}'s list yet</div>` : ""}</td>
+      <td class="muted">${r.skip ? "left out" : r.status === "remembered" ? "remembered" : r.status === "exact" ? "same name" : r.status === "suggested" && !r.confirmed ? "suggested" : r.stock_item_id ? "chosen" : "not found"}</td></tr>`;
+  });
+  $("or-import").innerHTML = `<div class="tile" style="margin-top:10px"><strong>${esc(orImport.file)}</strong>
+    <div class="hint">Check each line's stock item. Red: choose one, or Leave out (fruit and veg, say). Amber: a suggestion to check. Items not on ${esc(camp)}'s list are further down the choices${session.person.can_create_item ? ", and + New stock item makes one that isn't in Stock at all" : ""}. Your choices are remembered for every camp. Meat and cheese are read as packs.</div>
+    <div class="table-wrap"><table class="sf-tbl"><thead><tr><th>On the sheet</th><th class="num">Order</th><th>Stock item</th><th></th></tr></thead><tbody>${html}</tbody></table></div>
+    <div class="accept-bar"><button type="button" id="or-imp-add"${open ? " disabled" : ""}>Add to order</button><button type="button" class="secondary" id="or-imp-cancel">Cancel</button>
+    ${open ? `<span class="muted">${open} line${open === 1 ? "" : "s"} still to choose.</span>` : `<span class="muted">An item already on the order takes the sheet's quantity.</span>`}</div></div>`;
+  rows.forEach((r, n) => { const s = document.querySelector(`[data-or-imp-row="${n}"]`); if (s) s.value = r.skip ? "skip" : r.stock_item_id || ""; });
+}
+
+$("or-import").addEventListener("change", (ev) => {
+  const c = ev.target.closest("[data-or-imp-sheet]");
+  if (c) { orImport.sheets[c.dataset.orImpSheet].use = c.checked; return; }
+  const s = ev.target.closest("[data-or-imp-row]");
+  if (s) {
+    const r = orImport.rows[s.dataset.orImpRow];
+    if (s.value === "new") { s.value = r.skip ? "skip" : r.stock_item_id || ""; openCreate(null, r); return; }
+    r.skip = s.value === "skip"; r.stock_item_id = r.skip || !s.value ? null : s.value; r.confirmed = true;
+    drawOrImportRows();
+  }
+});
+$("or-import").addEventListener("click", async (ev) => {
+  const t = ev.target.closest("button");
+  if (!t) return;
+  const say = (m) => { $("or-status").innerHTML = m ? `<div class="error">${esc(m)}</div>` : ""; };
+  say("");
+  if (t.id === "or-imp-cancel") { orImport = null; $("or-import").innerHTML = ""; return; }
+  try {
+    if (t.id === "or-imp-match") {
+      const rows = orImport.sheets.filter((s) => s.use).flatMap((s) => s.rows.map((r) => ({ ...r, sheet: s.name })));
+      if (!rows.length) return say("Tick at least one tab.");
+      t.disabled = true; t.textContent = "Matching…";
+      const r = await api("match_order_import", { body: { order_id: orData.order.id, rows } });
+      orImport = { file: orImport.file, rows: r.rows, items: r.items };
+      drawOrImportRows();
+    } else if (t.id === "or-imp-add") {
+      t.disabled = true; t.textContent = "Adding…";
+      await orFlush();
+      const lines = orImport.rows.map((r) => ({ key: r.key, skip: !!r.skip, stock_item_id: r.stock_item_id, qty: r.qty }));
+      const r = await api("import_order_lines", { body: { order_id: orData.order.id, lines } });
+      orData = r; orImport = null; showOrder();
+      $("or-only").checked = true; drawOrderLines();
+      $("or-status").innerHTML = `<div class="notice">${r.imported} item${r.imported === 1 ? "" : "s"} added from the file. Check the quantities, then place the order.</div>`;
+    }
+  } catch (e) { say(e.message); if (orImport?.rows) drawOrImportRows(); else if (orImport) drawOrImportSheets(); }
 });
 
 const orHeading = () => {
@@ -2403,7 +2579,10 @@ function alBand() {
 function alSums() {
   const incl = Math.round(al.lines.reduce((a, l) => a + Number(l.line_total_incl ?? 0), 0) * 100) / 100;
   const printed = al.invoice.total_incl == null ? null : Number(al.invoice.total_incl);
-  return { incl, printed, ok: printed == null || Math.abs(incl - printed) <= 0.05 };
+  // As the server: up to P 0.50 is rounding (D-044), and an invoice accepted
+  // anyway with a reason, or a credit note, isn't stopped here.
+  const inv = al.invoice;
+  return { incl, printed, ok: printed == null || inv.is_credit_note || !!inv.override_reason || Math.abs(incl - printed) <= 0.5 };
 }
 
 function drawBand() {
@@ -2418,12 +2597,13 @@ function drawBand() {
   } else {
     html = `<div class="muted">${missing} line${missing === 1 ? "" : "s"} still need${missing === 1 ? "s" : ""} a cost centre.</div>`;
   }
-  html += sums.ok ? `<div class="hint">The lines add up to the invoice total, BWP ${money(sums.incl)} including VAT.</div>`
+  html += sums.ok ? `<div class="hint">${sums.printed == null || Math.abs(sums.incl - sums.printed) < 0.005 ? `The lines add up to the invoice total, BWP ${money(sums.incl)} including VAT.`
+      : `The lines add up to BWP ${money(sums.incl)}, against BWP ${money(sums.printed)} printed${Math.abs(sums.incl - sums.printed) <= 0.5 ? ": rounding" : ", accepted anyway"}. The band follows the lines.`}</div>`
     : `<div class="hint bad">The lines add up to BWP ${money(sums.incl)} but the invoice says BWP ${money(sums.printed)}. Put the invoice right on the Invoices tab first.</div>`;
   $("al-band").innerHTML = html;
   const bar = [];
   if (!locked) {
-    bar.push(`<button type="button" id="al-go"${band && sums.ok ? "" : " disabled"}>Allocate and stamp the photo</button>`);
+    bar.push(`<button type="button" id="al-go"${band && sums.ok ? "" : " disabled"}>Allocate, stamp and send to Dext</button>`);
     bar.push(`<button type="button" class="secondary" id="al-outside">Already in Dext: take it off the list</button>`);
   } else {
     bar.push(`<span class="muted">${inv.allocated_outside ? "Done outside the tool" : "Allocated"} by ${esc(inv.allocator?.name || "")}, ${new Date(inv.allocated_at).toLocaleDateString("en-GB")}.</span>`);
@@ -2433,7 +2613,7 @@ function drawBand() {
     }
     bar.push(`<button type="button" class="secondary" id="al-reopen">Reopen to change it</button>`);
   }
-  $("al-bar").innerHTML = bar.join("");
+  $("al-bar").innerHTML = alDextStatus() + bar.join("");
 }
 
 $("al-lines").addEventListener("change", (ev) => {
@@ -2468,6 +2648,85 @@ $("al-all-apply").addEventListener("click", () => {
   for (const l of al.lines) { l.company = company; l.code = code; }
   drawAllocation();
 });
+
+// Where the invoice stands with each Dext company on it (D-053), with the
+// buttons to finish or repeat the sending.
+function alDextStatus() {
+  const d = al.dext || [];
+  if (!d.length) return "";
+  const lines = d.map((x) => {
+    const sent = x.sent_at ? `Sent to Dext (${esc(x.entity)}) by ${esc(x.sent_by || "")}, ${new Date(x.sent_at).toLocaleDateString("en-GB")}.` : "";
+    const why = x.sent_at ? "" : x.error ? `<span class="bad">Not sent to Dext (${esc(x.entity)}): ${esc(x.error)}</span>`
+      : !x.have_address ? `<span class="bad">Not sent to Dext (${esc(x.entity)}): add your address for ${esc(x.entity)} under My Dext addresses, then press Send to Dext.</span>`
+      : `<span class="bad">Not sent to Dext (${esc(x.entity)}) yet.</span>`;
+    return `<div class="hint">${sent || why}</div>`;
+  }).join("");
+  const pending = d.some((x) => !x.sent_at);
+  const btn = pending ? `<button type="button" id="al-send">Send to Dext</button>`
+    : `<button type="button" class="secondary" id="al-send-again">Send to Dext again</button>`;
+  return `<div style="flex-basis:100%">${lines}</div>${btn}`;
+}
+
+async function openDextAddresses() {
+  $("al-dext-error").innerHTML = "";
+  try { drawDextAddresses(await api("dext_addresses")); }
+  catch (e) { $("al-dext-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+
+function drawDextAddresses(r) {
+  $("al-dext-list").innerHTML = r.entities.map((x, i) => `<div class="tile" style="margin-top:8px">
+      <strong>${esc(x.entity)}</strong> <span class="muted">· ${esc(x.bands.join(", "))}</span>
+      <div class="hint">${x.address ? `Saved: ${esc(x.address)}` : "Not set yet."}</div>
+      <div class="row">
+        <div><label for="al-dext-in-${i}">${x.address ? "Replace with" : "Extract by Email address"}</label>
+          <input type="email" id="al-dext-in-${i}" autocomplete="off" spellcheck="false"></div>
+        <div><button type="button" data-dext-save="${i}" data-entity="${esc(x.entity)}">Save</button></div>
+        ${x.address ? `<div><button type="button" class="secondary" data-dext-clear="${i}" data-entity="${esc(x.entity)}">Remove</button></div>` : ""}
+      </div></div>`).join("");
+}
+
+$("al-dext-open").addEventListener("click", () => {
+  $("al-dext-card").hidden = false;
+  openDextAddresses();
+  $("al-dext-card").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("al-dext-close").addEventListener("click", () => { $("al-dext-card").hidden = true; });
+$("al-dext-list").addEventListener("click", async (ev) => {
+  const t = ev.target.closest("button[data-entity]");
+  if (!t) return;
+  $("al-dext-error").innerHTML = "";
+  const clear = t.dataset.dextClear != null;
+  const address = clear ? "" : $(`al-dext-in-${t.dataset.dextSave}`).value.trim();
+  if (!clear && !address) { $("al-dext-error").innerHTML = `<div class="error">Paste the address first.</div>`; return; }
+  if (clear && !confirm(`Remove your Dext address for ${t.dataset.entity}?`)) return;
+  t.disabled = true;
+  try {
+    drawDextAddresses(await api("save_dext_address", { body: { entity: t.dataset.entity, address } }));
+    if (al?.invoice?.allocated_at) { al = await api("allocation", { query: `&id=${encodeURIComponent(al.invoice.id)}` }); drawAllocation(); }
+  } catch (e) { $("al-dext-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; t.disabled = false; }
+});
+
+// Once allocated (or taken off as already in Dext) the invoice is finished
+// with: it closes, the lists refresh so it shows under Recently allocated,
+// and the page goes back to the top of the list, saying what happened.
+// Anything not sent to Dext is said there too, to open and send from
+// Recently allocated.
+async function alFinished() {
+  const inv = al.invoice, d = al.dext || [];
+  const name = esc(`${inv.supplier || "Invoice"} ${inv.invoice_number || ""}`.trim());
+  const sent = d.filter((x) => x.sent_at).map((x) => esc(x.entity));
+  let msg = inv.allocated_outside ? `<div class="notice">${name} is off the list: already in Dext.</div>`
+    : `<div class="notice">${name} is allocated${sent.length ? ` and sent to Dext (${sent.join(", ")})` : ""}.</div>`;
+  for (const x of d.filter((x) => !x.sent_at)) {
+    msg += `<div class="error">${name} was not sent to Dext (${esc(x.entity)}): ${x.error ? esc(x.error) : !x.have_address
+      ? `add your address for ${esc(x.entity)} under My Dext addresses` : "try again"}. Open it under Recently allocated and press Send to Dext.</div>`;
+  }
+  $("al-card").hidden = true;
+  al = null;
+  await openAllocate();
+  $("al-error").innerHTML = msg;
+  $("al-list-card").scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 const alInitials = (name) => String(name || "").split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase()).join("");
 
@@ -2536,11 +2795,18 @@ $("al-bar").addEventListener("click", async (ev) => {
       al = await api("allocate_invoice", { body: { invoice_id: id, rations: $("al-rations").checked, stamped_photo,
         lines: al.lines.map((l) => ({ id: l.id, company: l.company, code: l.code, vat: l.vat })),
         band: band.rows.map((r) => ({ company: r.company, code: r.code, amount: r.amount })) } });
+      return await alFinished();
     } else if (t.id === "al-outside") {
       if (!confirm("Take this invoice off the list without a band? Use this only when it has already gone to Dext with its cost centres.")) return;
       al = await api("allocate_outside", { body: { invoice_id: id } });
+      return await alFinished();
     } else if (t.id === "al-reopen") {
       al = await api("reopen_allocation", { body: { invoice_id: id } });
+    } else if (t.id === "al-send" || t.id === "al-send-again") {
+      const again = t.id === "al-send-again";
+      if (again && !confirm("This invoice has already gone to Dext. Send it again? Dext will then have it twice unless the first is deleted there.")) return;
+      t.disabled = true; t.textContent = "Sending…";
+      al = await api("send_to_dext", { body: { invoice_id: id, again } });
     } else if (t.id === "al-download") {
       const blob = await (await fetch(al.invoice.stamped_photo_url)).blob();
       const a = document.createElement("a");
@@ -3343,16 +3609,22 @@ $("choose-list").addEventListener("click", async (ev) => {
 // no category, and she needed OTHER while creating it). The name is checked against the naming rule as it's typed, and the
 // server checks it all again.
 // line is null when creating straight from the Stock list (no invoice).
-async function openCreate(line) {
+// importRow is a line of an Excel order (D-055): its words and size fill the
+// form, and the order's camp is ticked.
+async function openCreate(line, importRow = null) {
   activeLine = line;
   createStandalone = !line;
-  $("create-line").innerHTML = line ? lineSummary(line) : "Straight into the stock list — not from an invoice.";
+  createForImport = importRow;
+  $("create-line").innerHTML = line ? lineSummary(line)
+    : importRow ? `On the order sheet: <strong>${esc(importRow.name)}</strong>${importRow.size ? " · " + esc(importRow.size) : ""}. Put the name in the house style.`
+    : "Straight into the stock list — not from an invoice.";
   $("cr-camps-field").hidden = !!line;
   $("cr-go").textContent = line ? "Create and use this item" : "Create item";
   if (!line) {
     try { await ensureLocations(); } catch { $("create-error").innerHTML = `<div class="error">${NO_CAMPS}</div>`; }
+    const tick = importRow ? orData.order.location_id : null;
     $("cr-camps").innerHTML = locations.map((l) =>
-      `<label style="display:inline-flex;gap:4px;align-items:center;font-weight:400;margin-right:10px"><input type="checkbox" value="${l.id}"> ${esc(l.name)}</label>`).join("");
+      `<label style="display:inline-flex;gap:4px;align-items:center;font-weight:400;margin-right:10px"><input type="checkbox" value="${l.id}"${l.id === tick ? " checked" : ""}> ${esc(l.name)}</label>`).join("");
   }
   $("create-error").innerHTML = "";
   openModal("create-modal");
@@ -3362,14 +3634,15 @@ async function openCreate(line) {
   const guessCat = ((line && line.match_path) || "").split(" / ")[1];
   $("cr-sheet").innerHTML = sheets.map((s) => `<option ${s === guessSheet ? "selected" : ""}>${esc(s)}</option>`).join("");
   fillCategories(guessCat);
-  $("cr-name").value = "";
+  $("cr-name").value = importRow ? importRow.name.charAt(0).toUpperCase() + importRow.name.slice(1).toLowerCase() : "";
   $("cr-type").value = "fixed_unit";
-  $("cr-size").value = line ? guessSize(line) : "";
+  $("cr-size").value = line ? guessSize(line) : importRow?.size || "";
   checkName();
   $("cr-name").focus();
   if (line) suggestName(); else $("cr-suggest").innerHTML = "";
 }
 let createStandalone = false;
+let createForImport = null; // the Excel order line the new item is for
 
 // The most likely name in the house style, filled in for the person to
 // accept or change (Nicola, 2026-10-05), with two alternatives to click.
@@ -3473,7 +3746,14 @@ $("cr-go").addEventListener("click", async () => {
     } });
     catalogue = null; // it has a new item now
     closeModals();
-    if (standalone) {
+    const forRow = createForImport;
+    if (standalone && forRow && orImport?.rows?.includes(forRow)) {
+      const it = data.created_item;
+      const ticked = [...document.querySelectorAll("#cr-camps input:checked")].some((c) => c.value === orData.order.location_id);
+      orImport.items.push({ id: it.id, name: it.name, size: it.standard_size || "", sheet: it.sheet, category: it.category, ...(ticked ? {} : { off_list: true }) });
+      forRow.stock_item_id = it.id; forRow.skip = false; forRow.confirmed = true;
+      drawOrImportRows();
+    } else if (standalone) {
       const it = data.created_item;
       $("stock-notice").innerHTML = `<div class="notice">Created “${esc(it.name)}${it.standard_size ? " · " + esc(it.standard_size) : ""}”.</div>`;
       $("stock-search").value = it.name;
