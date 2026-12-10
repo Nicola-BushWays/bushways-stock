@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-10a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-10b</p>
 </header>
 
 <main>
@@ -869,6 +869,7 @@
           <tbody id="ls-lines"></tbody>
         </table>
       </div>
+      <div id="ls-order"></div>
       <div class="accept-bar" id="ls-bar"></div>
     </section>
 
@@ -1458,6 +1459,14 @@ const orPending = new Map(); // stock_item_id → quantity typed, not yet saved
 const OR_KIND = { camp: "Camp order to Base", supplier: "Order from a supplier" };
 const OR_STATUS = { draft: "Draft", placed: "Placed", complete: "Complete" };
 
+// How far a placed camp order has come (2026-12-10), from the server's progress.
+function orProgress(o) {
+  const p = o.progress;
+  if (!p) return "";
+  if (!p.sheets) return `<span class="muted"> · nothing delivered yet</span>`;
+  const all = p.done === p.ordered;
+  return ` · <span style="color:${all ? "var(--ok)" : "var(--warn)"}">${p.done} of ${p.ordered} delivered${p.part ? `, ${p.part} part` : ""}${all ? " ✓" : ""}</span>`;
+}
 async function openOrders() {
   $("or-card").hidden = true; $("or-list-card").hidden = false;
   $("or-error").innerHTML = "";
@@ -1469,7 +1478,7 @@ async function openOrders() {
     const { orders } = await api("orders");
     $("or-list").innerHTML = orders.length ? orders.map((o) => `<button type="button" class="secondary" data-or-open="${o.id}">
         Order ${o.number} · ${esc(OR_KIND[o.kind])}${o.supplier ? " · " + esc(o.supplier) : ""} · ${esc(o.locations?.name || "")}
-        <span class="muted"> · ${o.stock_order_lines?.[0]?.count ?? 0} lines · ${OR_STATUS[o.status]}${o.needed_by ? " · needed " + sfDate(o.needed_by) : ""}</span></button>`).join("")
+        <span class="muted"> · ${o.stock_order_lines?.[0]?.count ?? 0} lines · ${OR_STATUS[o.status]}${o.needed_by ? " · needed " + sfDate(o.needed_by) : ""}</span>${orProgress(o)}</button>`).join("")
       : `<span class="muted">No orders yet.</span>`;
   } catch (e) { $("or-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
@@ -1520,14 +1529,14 @@ function drawOrder() {
   $("or-import-bar").hidden = !draft;
   drawOrderLines();
   $("or-bar").innerHTML = (draft ? `<button type="button" data-or-do="placed">Place order</button><button type="button" class="secondary" data-or-do="discard">Discard</button>`
-    : o.status === "placed" ? `<button type="button" data-or-do="complete">Mark complete</button>${orData.deliveries.length ? "" : `<button type="button" class="secondary" data-or-do="draft">Back to draft</button>`}`
+    : o.status === "placed" ? `<button type="button" data-or-do="complete">Mark complete</button>${orData.deliveries.some((d) => !d.auto) ? "" : `<button type="button" class="secondary" data-or-do="draft">Back to draft</button>`}`
     : `<button type="button" class="secondary" data-or-do="placed">Reopen</button>`)
     + `<button type="button" class="secondary" data-or-do="excel">Download (Excel)</button><button type="button" class="secondary" data-or-do="print">Print / save as PDF</button>`;
   // Checking against deliveries, once placed.
   const checked = orData.deliveries.length;
   $("or-deliveries").innerHTML = draft ? "" : `<h3 style="margin-top:14px">Check against delivery</h3>
-    <p class="muted">Tick the ${o.kind === "camp" ? "load sheet" : "invoice"} this order came on, and the list shows what arrived against what was ordered. More than one can be added.</p>
-    ${checked ? `<div>${orData.deliveries.map((d) => `<span style="display:inline-flex;gap:6px;align-items:center;margin:2px 6px 2px 0;border:1px solid var(--sand);border-radius:6px;padding:2px 8px">${esc(d.label)}${o.status === "placed" ? ` <button type="button" class="secondary small" data-or-unlink="${d.id}" aria-label="Remove">✕</button>` : ""}</span>`).join("")}</div>` : ""}
+    <p class="muted">${o.kind === "camp" ? "Every load sheet sent to this camp since the order was placed counts by itself, until the order is marked complete. Add an earlier one below if it carried part of this order." : "Tick the invoice this order came on, and the list shows what arrived against what was ordered. More than one can be added."}</p>
+    ${checked ? `<div>${orData.deliveries.map((d) => `<span style="display:inline-flex;gap:6px;align-items:center;margin:2px 6px 2px 0;border:1px solid var(--sand);border-radius:6px;padding:2px 8px">${esc(d.label)}${o.status === "placed" && d.id ? ` <button type="button" class="secondary small" data-or-unlink="${d.id}" aria-label="Remove">✕</button>` : ""}</span>`).join("")}</div>` : o.kind === "camp" ? `<div class="muted">No load sheet has gone to this camp since the order was placed.</div>` : ""}
     ${o.status === "placed" ? (orData.candidates.length ? `<div class="row" style="margin-top:8px"><div style="flex:2 1 260px"><select id="or-cand">${orData.candidates.map((c) => `<option value="${c.load_sheet_id || c.invoice_id}">${esc(c.label)}</option>`).join("")}</select></div>
         <div><button type="button" class="secondary" id="or-link">Add this delivery</button></div></div>`
       : `<div class="muted">No ${o.kind === "camp" ? "load sheets for this camp" : "accepted invoices for this place"} since a week before the order was placed.</div>`) : ""}`;
@@ -4049,6 +4058,7 @@ $("ca-go").addEventListener("click", async () => {
 
 let pendingInfo = { pending: {}, drafts: {} };
 let sheetOnScreen = null; // { load_sheet, lines }
+let lsOrderPick = null; // { sheet, order }: the order chosen to compare a load sheet with
 
 async function refreshLoads() {
   $("ls-error").innerHTML = "";
@@ -4077,7 +4087,9 @@ function drawWaiting() {
     : `Nothing waiting for this camp.${draft ? ` Draft load sheet ${draft.number} is open below.` : ""}`;
   $("ls-build").disabled = !n;
   $("ls-hand").hidden = !loc || RECEIVE_ON_ACCEPT_AT.has(loc);
-  $("ls-check-btn").hidden = !loc || RECEIVE_ON_ACCEPT_AT.has(loc) || (!n && !draft);
+  // Any time, not only while lines wait (2026-12-10): after a sheet is sent it
+  // still shows what of the order has nothing going yet.
+  $("ls-check-btn").hidden = !loc || RECEIVE_ON_ACCEPT_AT.has(loc);
   // Another camp closes the check; the same camp's is fetched again, as a build or change to the draft moves lines.
   if (lsCheck && (lsCheck.loc !== loc || $("ls-check-btn").hidden)) { lsCheck = null; $("ls-check").innerHTML = ""; $("ls-check-btn").textContent = "Check against order"; }
   else if (lsCheck) loadOrderCheck(lsCheck.data.order?.id || "");
@@ -4326,6 +4338,23 @@ function drawSheet(data) {
     [x.invoice_lines?.invoices?.supplier, x.invoice_lines?.invoices?.invoice_number || "no number"].filter(Boolean).join(" · "))))];
   $("ls-invoices").innerHTML = onSheet.length
     ? `<b>${onSheet.length === 1 ? "1 invoice" : onSheet.length + " invoices"} on this load sheet:</b><br>${onSheet.map(esc).join("<br>")}` : "";
+  // Against the camp's order (2026-12-10): what was ordered of each line, and
+  // below, what was ordered and hasn't come on this or an earlier sheet.
+  const oms = data.order_match?.orders || [];
+  const om = oms.find((o) => lsOrderPick?.sheet === s.id && o.id === lsOrderPick.order) || oms[0] || null;
+  const onThis = {};
+  for (const l of data.lines) if (l.stock_item_id) onThis[l.stock_item_id] = (onThis[l.stock_item_id] || 0) + Number(l.quantity_expected);
+  const omUnit = (it, n) => it?.pack_kg ? `${fmtQty(Math.round(n * 1000) / 1000)} kg` : fmtQty(Math.round(n * 1000) / 1000);
+  const omGot = (id) => (om?.earlier[id] || 0) + (onThis[id] || 0);
+  const omTag = (id) => {
+    if (!om || !id) return "";
+    const ord = om.ordered[id], it = om.items[id];
+    if (ord == null) return `<div class="muted">not on order ${om.number}</div>`;
+    const got = omGot(id), early = om.earlier[id] || 0;
+    const before = early ? ` · ${omUnit(it, early)} came earlier` : "";
+    return lsMet(ord, got, it) ? `<div style="color:var(--ok)">ordered ${omUnit(it, ord)} ✓${before}</div>`
+      : `<div class="short">ordered ${omUnit(it, ord)}${before} · ${omUnit(it, ord - got)} still to come</div>`;
+  };
   let group = null;
   const rows = [];
   for (const l of data.lines) {
@@ -4336,7 +4365,7 @@ function drawSheet(data) {
     const rcv = l.receipt;
     const rcvNote = rcv ? `<div class="${Number(rcv.quantity_received) !== Number(rcv.quantity_sent) ? "short" : "adj"}">camp received ${fmtQty(rcv.quantity_received)}${Number(rcv.quantity_received) < Number(rcv.quantity_sent) ? ` — ${fmtQty(rcv.quantity_sent - rcv.quantity_received)} short in transit, for Base to find` : Number(rcv.quantity_received) > Number(rcv.quantity_sent) ? " — more than sent" : ""}</div>${rcv.damaged ? `<div class="short">damaged${rcv.damage_note ? ": " + esc(rcv.damage_note) : ""}</div>` : ""}` : "";
     rows.push(`<tr>
-      <td><b>${esc(it ? it.name : l.description)}</b>${rcvNote}</td>
+      <td><b>${esc(it ? it.name : l.description)}</b>${omTag(l.stock_item_id)}${rcvNote}</td>
       <td>${esc(it?.item_type === "variable_weight" ? "kg" : it?.standard_size || "")}${aboutPacks(it, l.quantity_expected) ? `<div class="muted">${esc(aboutPacks(it, l.quantity_expected))}</div>` : ""}</td>
       <td class="num"><b>${fmtQty(l.quantity_expected)}</b>${adjusted ? `<div class="adj">invoices: ${fmtQty(l.quantity_from_invoices)}</div>` : ""}</td>
       <td class="muted">${l.added_at ? `No invoice${l.added_from ? " · from " + esc(l.added_from) : ""} · added by ${esc(l.adder?.name || "")}` : sourceText(l)}${adjusted ? `<div class="adj">${esc(l.adjust_note || "")} — ${esc(l.adjuster?.name || "")}</div>` : ""}</td>
@@ -4347,6 +4376,23 @@ function drawSheet(data) {
     </tr>`);
   }
   $("ls-lines").innerHTML = rows.join("") || `<tr><td colspan="5" class="muted">No lines.</td></tr>`;
+  if (!om) $("ls-order").innerHTML = `<div class="muted" style="margin-top:10px">No placed order for ${esc(s.locations?.name || "this camp")} to compare with${draft ? "" : " this load sheet"}. Orders are made on the Orders tab.</div>`;
+  else {
+    const ids = Object.keys(om.ordered);
+    const here = ids.filter((id) => onThis[id]).length, done = ids.filter((id) => lsMet(om.ordered[id], omGot(id), om.items[id])).length;
+    const sheetRank = ["Dry", "Meat and Dairy", "Bar", "Cleaning"];
+    const left = ids.filter((id) => !onThis[id] && !lsMet(om.ordered[id], omGot(id), om.items[id])).map((id) => ({ id, ...om.items[id] }))
+      .sort((a, b) => sheetRank.indexOf(a.sheet) - sheetRank.indexOf(b.sheet) || String(a.category).localeCompare(String(b.category)) || a.name.localeCompare(b.name));
+    const pick = oms.length > 1 ? ` <select id="ls-order-pick" style="width:auto;display:inline-block">${oms.map((o) => `<option value="${o.id}"${o.id === om.id ? " selected" : ""}>Order ${o.number}</option>`).join("")}</select>` : "";
+    $("ls-order").innerHTML = `<div class="tile" style="margin-top:12px">
+      <b>Against order ${om.number}</b>${pick} <span class="muted">· placed ${new Date(om.placed_at).toLocaleDateString("en-GB")}${om.placed_by ? " by " + esc(om.placed_by) : ""}${om.status === "complete" ? " · marked complete" : ""}${om.other_sheets.length ? ` · also on load sheet${om.other_sheets.length > 1 ? "s" : ""} ${om.other_sheets.join(", ")}` : ""}</span>
+      <div style="margin-top:6px">${here} of the ${ids.length} items ordered ${here === 1 ? "is" : "are"} on this load sheet; ${done} of ${ids.length} ${done === 1 ? "has" : "have"} come in full so far.</div>
+      ${left.length ? `<h3 style="margin-top:10px">Ordered, not come yet (${left.length})</h3>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>Item</th><th>Size</th><th class="num">Ordered</th><th class="num">Come so far</th></tr></thead><tbody>
+        ${left.map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.pack ? i.pack : i.size)}</td><td class="num">${omUnit(i, om.ordered[i.id])}</td><td class="num">${omGot(i.id) ? omUnit(i, omGot(i.id)) : `<span class="muted">–</span>`}</td></tr>`).join("")}
+        </tbody></table></div>` : `<div style="margin-top:6px;color:var(--ok)">Everything ordered has come ✓</div>`}
+      <div class="muted" style="margin-top:6px">Counted from every load sheet sent to the camp since the order was placed, and any linked to it on the Orders tab.</div></div>`;
+  }
   $("ls-bar").innerHTML = draft
     ? `<button type="button" id="ls-send" ${data.lines.length ? "" : "disabled"}>Send load sheet</button>
        <button type="button" class="secondary" id="ls-discard">Discard draft</button>
@@ -4355,6 +4401,14 @@ function drawSheet(data) {
   drawPrint(data);
 }
 
+// The page's twin of orderMet() in the server: a weighed item in packs within
+// its tolerance (10% unless set) has come; anything else, at least the order.
+const lsMet = (ordered, got, it) => it?.pack_kg ? got >= ordered || Math.abs(ordered - got) <= ordered * (Number(it.tolerance_pct) || 10) / 100 : got >= ordered;
+$("ls-order").addEventListener("change", (ev) => {
+  if (ev.target.id !== "ls-order-pick" || !sheetOnScreen) return;
+  lsOrderPick = { sheet: sheetOnScreen.load_sheet.id, order: ev.target.value };
+  drawSheet(sheetOnScreen);
+});
 $("ls-lines").addEventListener("click", async (ev) => {
   const adj = ev.target.closest("[data-adjust]"), hold = ev.target.closest("[data-hold]"), mv = ev.target.closest("[data-move-sheet]");
   $("ls-error").innerHTML = "";
