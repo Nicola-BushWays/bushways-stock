@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-07d</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-10a</p>
 </header>
 
 <main>
@@ -3098,8 +3098,10 @@ function render(data) {
         ${!locked() && (inv.photo_urls || []).filter(Boolean).length > 1 ? `<button type="button" class="secondary small" data-split="${i + 1}">Different invoice</button>` : ""}</div></div>`).join("");
   $("read-warnings").innerHTML = (data.read_warnings || []).map((w) => `<div class="read-warning">⚠ ${esc(w)}</div>`).join("")
     // The same invoice read twice (D-049).
-    + (data.other_copies || []).map((o) => `<div class="read-warning">⚠ <b>Already read:</b> ${esc(o.invoice_number)} from ${esc(o.supplier || "")}, read ${whenText(o.captured_at)}${o.captured?.name ? ` by ${esc(o.captured.name)}` : ""}, ${o.status === "accepted" ? "accepted" : "not yet accepted"}. `
-      + (locked() ? "Check the two aren't the same invoice twice (two pages read separately is fine)." : "This is probably the same invoice twice. Open the other copy to compare; if it's the same, press Discard this read.")
+    // A copy at another camp names it (2026-12-10).
+    + (data.other_copies || []).map((o) => `<div class="read-warning">⚠ <b>Already read${o.camp ? ` for ${esc(o.camp)}` : ""}:</b> ${esc(o.invoice_number)} from ${esc(o.supplier || "")}, read ${whenText(o.captured_at)}${o.captured?.name ? ` by ${esc(o.captured.name)}` : ""}, ${o.status === "accepted" ? "accepted" : "not yet accepted"}. `
+      + (o.camp ? (locked() ? `Check this isn't ${esc(o.camp)}'s invoice entered here as well.` : `This is probably ${esc(o.camp)}'s invoice read again here. Check the camp or order number on it; if it belongs to ${esc(o.camp)}, press Discard this read.`)
+        : locked() ? "Check the two aren't the same invoice twice (two pages read separately is fine)." : "This is probably the same invoice twice. Open the other copy to compare; if it's the same, press Discard this read.")
       + ` <button type="button" class="secondary small" data-open="${o.id}">Open the other copy</button></div>`).join("");
   $("discard-read").hidden = locked();
 
@@ -3431,7 +3433,7 @@ function drawAcceptBar() {
   const r = current.reconciliation;
   const copy = (current.other_copies || []).find((o) => o.status === "accepted");
   if (!left && copy && !inv.is_credit_note) {
-    const out = `${esc(copy.invoice_number)} is already in, accepted from a read ${whenText(copy.captured_at)}${copy.captured?.name ? ` by ${esc(copy.captured.name)}` : ""}.`;
+    const out = `${esc(copy.invoice_number)} is already in${copy.camp ? ` at ${esc(copy.camp)}` : ""}, accepted from a read ${whenText(copy.captured_at)}${copy.captured?.name ? ` by ${esc(copy.captured.name)}` : ""}.`;
     $("accept-bar").innerHTML = notes + (canFixInvoice()
       ? `<button type="button" id="accept-anyway">Accept anyway</button>
          <span class="reason">${out} This read is almost certainly a second copy: press Discard this read. Accept it only if the supplier really used the same number twice; that needs a reason, which is kept.</span>`
