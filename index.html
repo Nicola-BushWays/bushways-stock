@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-10b</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-11b</p>
 </header>
 
 <main>
@@ -1107,6 +1107,10 @@
         <div id="rn-camps" class="muted">Loading…</div>
         <div class="hint" id="rn-camps-hint"></div>
       </div>
+    </div>
+    <div class="field" id="rn-places-field" hidden>
+      <label>Stock at each place</label>
+      <div id="rn-places"></div>
     </div>
     <div class="field">
       <label>Changes so far</label>
@@ -3108,7 +3112,8 @@ function render(data) {
   $("read-warnings").innerHTML = (data.read_warnings || []).map((w) => `<div class="read-warning">⚠ ${esc(w)}</div>`).join("")
     // The same invoice read twice (D-049).
     // A copy at another camp names it (2026-12-10).
-    + (data.other_copies || []).map((o) => `<div class="read-warning">⚠ <b>Already read${o.camp ? ` for ${esc(o.camp)}` : ""}:</b> ${esc(o.invoice_number)} from ${esc(o.supplier || "")}, read ${whenText(o.captured_at)}${o.captured?.name ? ` by ${esc(o.captured.name)}` : ""}, ${o.status === "accepted" ? "accepted" : "not yet accepted"}. `
+    // Same supplier, date and total under another number: near (2026-12-11).
+    + (data.other_copies || []).map((o) => `<div class="read-warning">⚠ <b>${o.near ? "Looks like an invoice already read" : "Already read"}${o.camp ? ` for ${esc(o.camp)}` : ""}:</b> ${esc(o.invoice_number)} from ${esc(o.supplier || "")}${o.near ? `, with the same date and total (P ${Number(o.total_incl).toFixed(2)}), so the number may have been read differently;` : ","} read ${whenText(o.captured_at)}${o.captured?.name ? ` by ${esc(o.captured.name)}` : ""}, ${o.status === "accepted" ? "accepted" : "not yet accepted"}. `
       + (o.camp ? (locked() ? `Check this isn't ${esc(o.camp)}'s invoice entered here as well.` : `This is probably ${esc(o.camp)}'s invoice read again here. Check the camp or order number on it; if it belongs to ${esc(o.camp)}, press Discard this read.`)
         : locked() ? "Check the two aren't the same invoice twice (two pages read separately is fine)." : "This is probably the same invoice twice. Open the other copy to compare; if it's the same, press Discard this read.")
       + ` <button type="button" class="secondary small" data-open="${o.id}">Open the other copy</button></div>`).join("");
@@ -3442,11 +3447,11 @@ function drawAcceptBar() {
   const r = current.reconciliation;
   const copy = (current.other_copies || []).find((o) => o.status === "accepted");
   if (!left && copy && !inv.is_credit_note) {
-    const out = `${esc(copy.invoice_number)} is already in${copy.camp ? ` at ${esc(copy.camp)}` : ""}, accepted from a read ${whenText(copy.captured_at)}${copy.captured?.name ? ` by ${esc(copy.captured.name)}` : ""}.`;
+    const out = `${esc(copy.invoice_number)}${copy.near ? `, from the same supplier with the same date and total,` : ""} is already in${copy.camp ? ` at ${esc(copy.camp)}` : ""}, accepted from a read ${whenText(copy.captured_at)}${copy.captured?.name ? ` by ${esc(copy.captured.name)}` : ""}.`;
     $("accept-bar").innerHTML = notes + (canFixInvoice()
       ? `<button type="button" id="accept-anyway">Accept anyway</button>
-         <span class="reason">${out} This read is almost certainly a second copy: press Discard this read. Accept it only if the supplier really used the same number twice; that needs a reason, which is kept.</span>`
-      : `<span class="reason">${out} This read is a second copy and can't be accepted: press Discard this read.</span>`);
+         <span class="reason">${out} ${copy.near ? "The number may have been read differently: open the other copy and compare. If it's the same invoice, press Discard this read. Accept it only if it really is a different invoice; that needs a reason, which is kept." : "This read is almost certainly a second copy: press Discard this read. Accept it only if the supplier really used the same number twice; that needs a reason, which is kept."}</span>`
+      : `<span class="reason">${out} ${copy.near ? "If it's the same invoice, press Discard this read. If it really is a different one, ask someone with Corrections to accept it." : "This read is a second copy and can't be accepted: press Discard this read."}</span>`);
     return;
   }
   if (!left && r.blocks) {
@@ -3800,7 +3805,7 @@ async function drawStockList() {
         ${can ? `<button type="button" class="secondary small" data-rename="${i.id}">Edit</button>
           <button type="button" class="secondary small" data-merge="${i.id}">Merge</button>
           <button type="button" class="secondary small" data-retire="${i.id}">Delete</button>` : ""}
-        <button type="button" class="secondary small" data-history="${i.id}">History</button>
+        <button type="button" class="secondary small" data-history="${i.id}">Stock and history</button>
       </span>
     </div>`).join("") || `<span class="muted">Nothing in the stock list matches "${esc(q)}".</span>`;
 }
@@ -3816,7 +3821,8 @@ $("stock-list").addEventListener("click", (ev) => {
 
 async function openRename(id, editing) {
   renaming = catalogue.find((i) => i.id === id);
-  $("rename-title").textContent = editing ? "Edit a stock item" : "History";
+  $("rename-title").textContent = editing ? "Edit a stock item" : "Stock and history";
+  $("rn-places-field").hidden = true;
   $("rename-item").innerHTML = `${esc(renaming.name)}${renaming.standard_size ? " · " + esc(renaming.standard_size) : ""} · ${esc(renaming.sheet)} / ${esc(renaming.category)}`;
   $("rename-field").hidden = !editing;
   $("rn-go").hidden = !editing;
@@ -3861,7 +3867,31 @@ function rnCampsHint() {
     : "Base only: hidden from camps. Tick a camp to make it available there.";
 }
 $("rn-camps").addEventListener("change", () => { rnCampsHint(); checkRename(); });
-function drawHistory({ history, confirmed_lines }) {
+// Each place's stock, average price and movements over the last few weeks
+// (Nicola, 2026-12-11). Only places the person may see stock at; none at all
+// without Stock on hand · View.
+function drawPlaces(places, weeks) {
+  $("rn-places-field").hidden = !places;
+  if (!places) return;
+  const qty = (n) => Number(n).toLocaleString("en-GB", { maximumFractionDigits: 3 });
+  const money = (n) => n == null ? "—" : `P ${Number(n).toFixed(2)}`;
+  const day = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const line = (m) => {
+    if (m.what === "count") return `${day(m.date)} · closing stock counted: <b>${m.counted == null ? "?" : qty(m.counted)}</b>${m.quantity ? ` <span class="muted">(records ${m.quantity > 0 ? "+" : ""}${qty(m.quantity)})</span>` : ""}${m.ref ? ` <span class="muted">· ${esc(m.ref)}</span>` : ""}`;
+    if (m.what === "price") return `${day(m.date)} · price set to ${money(m.price)} at month end`;
+    return `${day(m.date)} · ${m.quantity > 0 ? "" : "−"}${qty(Math.abs(m.quantity))} ${esc(m.what)}${m.ref ? ` <span class="muted">· ${esc(m.ref)}</span>` : ""}`;
+  };
+  $("rn-places").innerHTML = !places.length ? `<span class="muted">No stock of this item anywhere you can see.</span>`
+    : `<table><thead><tr><th>Place</th><th>In stock</th><th>Average price excl VAT</th></tr></thead><tbody>`
+      + places.map((p) => `<tr><td>${esc(p.name)}</td><td>${qty(p.on_hand)}</td><td>${money(p.avg_cost)}</td></tr>`).join("")
+      + `</tbody></table>`
+      + places.map((p) => `<div style="margin-top:10px"><b>${esc(p.name)}</b>`
+        + (p.moves.length ? p.moves.map((m) => `<div>${line(m)}</div>`).join("") : `<div class="muted">Nothing in the last ${weeks} weeks.</div>`)
+        + `</div>`).join("")
+      + `<div class="hint">Movements from the last ${weeks} weeks.</div>`;
+}
+function drawHistory({ history, confirmed_lines, places, history_weeks }) {
+  drawPlaces(places, history_weeks);
   const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   $("rn-history").innerHTML = (history.length
     ? history.map((h) => {
