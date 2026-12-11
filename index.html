@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-11b</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-11c</p>
 </header>
 
 <main>
@@ -3870,9 +3870,10 @@ $("rn-camps").addEventListener("change", () => { rnCampsHint(); checkRename(); }
 // Each place's stock, average price and movements over the last few weeks
 // (Nicola, 2026-12-11). Only places the person may see stock at; none at all
 // without Stock on hand · View.
-function drawPlaces(places, weeks) {
+function drawPlaces(places, weeks, error) {
   $("rn-places-field").hidden = !places;
   if (!places) return;
+  if (error) { $("rn-places").innerHTML = `<div class="error">Couldn't work out the stock: ${esc(error)}</div>`; return; }
   const qty = (n) => Number(n).toLocaleString("en-GB", { maximumFractionDigits: 3 });
   const money = (n) => n == null ? "—" : `P ${Number(n).toFixed(2)}`;
   const day = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -3890,8 +3891,8 @@ function drawPlaces(places, weeks) {
         + `</div>`).join("")
       + `<div class="hint">Movements from the last ${weeks} weeks.</div>`;
 }
-function drawHistory({ history, confirmed_lines, places, history_weeks }) {
-  drawPlaces(places, history_weeks);
+function drawHistory({ history, confirmed_lines, places, places_error, history_weeks }) {
+  drawPlaces(places, history_weeks, places_error);
   const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   $("rn-history").innerHTML = (history.length
     ? history.map((h) => {
