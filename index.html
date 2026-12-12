@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-11c</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-12a</p>
 </header>
 
 <main>
@@ -3600,15 +3600,17 @@ async function openChoose(line) {
 function drawChoose() {
   const q = $("choose-search").value.trim().toLowerCase();
   const words = q.split(/\s+/).filter(Boolean);
-  // A camp's invoice can't take an item only Base holds (D-029).
+  // On a camp's invoice a Base-only item (D-029) is listed last, and choosing
+  // it makes it available to camps too (D-059), rather than a duplicate being made.
   const baseSide = BASE_SIDE.has(current?.invoice?.location_id);
-  const hits = catalogue.filter((i) => {
-    if (i.base_only && !baseSide) return false;
+  const found = catalogue.filter((i) => {
     const hay = `${i.name} ${i.category} ${i.sheet} ${i.standard_size || ""}`.toLowerCase();
     return words.every((w) => hay.includes(w));
-  }).slice(0, 60);
+  });
+  const opensUp = (i) => i.base_only && !baseSide;
+  const hits = [...found.filter((i) => !opensUp(i)), ...found.filter(opensUp)].slice(0, 60);
   $("choose-list").innerHTML = hits.map((i) => `<button type="button" class="secondary" data-pick="${i.id}">
-      ${esc(i.name)}${i.standard_size ? ` · ${esc(i.standard_size)}` : ""} <span class="muted">· ${esc(i.sheet)} / ${esc(i.category)}</span></button>`).join("")
+      ${esc(i.name)}${i.standard_size ? ` · ${esc(i.standard_size)}` : ""} <span class="muted">· ${esc(i.sheet)} / ${esc(i.category)}</span>${opensUp(i) ? `<br><span class="muted">Base only: choosing it makes it available to camps too</span>` : ""}</button>`).join("")
     || `<span class="muted">Nothing in the stock list matches "${esc(q)}".${session.person.can_create_item ? " Close this and use New item if it's genuinely new." : ""}</span>`;
 }
 $("choose-search").addEventListener("input", () => catalogue && drawChoose());
@@ -3618,6 +3620,8 @@ $("choose-list").addEventListener("click", async (ev) => {
   b.disabled = true;
   try {
     render(await api("review_line", { body: { line_id: activeLine.id, decision: "choose", stock_item_id: b.dataset.pick } }));
+    const picked = catalogue?.find((i) => i.id === b.dataset.pick);
+    if (picked && !BASE_SIDE.has(current?.invoice?.location_id)) picked.base_only = false;
     closeModals();
   } catch (e) { $("choose-list").insertAdjacentHTML("afterbegin", `<div class="error">${esc(e.message)}</div>`); b.disabled = false; }
 });
