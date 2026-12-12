@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-12a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-12b</p>
 </header>
 
 <main>
@@ -3349,22 +3349,25 @@ function lineActions(l) {
   if (isDiscount(l)) {
     const of = discountOn(l);
     // One read before discounts were recognised may still need its decision.
-    const decide = isOpen(l) && !locked() ? `<div class="actions"><button type="button" class="secondary small" data-line="${l.id}" data-decision="not_stock">Mark as discount</button></div>` : "";
+    const fixBtns = locked() ? "" : `<button type="button" class="secondary small" data-line="${l.id}" data-decision="amount">Change amount</button><button type="button" class="secondary small" data-line="${l.id}" data-decision="remove">Remove line</button>`;
+    const decide = locked() ? "" : `<div class="actions">${isOpen(l) ? `<button type="button" class="secondary small" data-line="${l.id}" data-decision="not_stock">Mark as discount</button>` : ""}${fixBtns}</div>`;
     return `<div class="muted">${of ? `Comes off “${esc(of.stock_items?.name || of.raw_description || "the line above")}”` : "No line above it to come off"}. Not on the load sheet.</div>${decide}`;
   }
   if (locked()) return "";
   const b = (decision, label, cls = "secondary") => `<button type="button" class="${cls} small" data-line="${l.id}" data-decision="${decision}">${label}</button>`;
   const realloc = l.destination_location_id ? b("unrealloc", `Back to ${esc(current.invoice.locations?.name || "this camp")}`) : b("reallocate", "Reallocate");
+  // A misread amount, or a line read twice (D-060).
+  const fixes = b("amount", "Change amount") + b("remove", "Remove line");
   if (l.reviewed_at) {
     return `<div class="muted">${l.match_status === "not_stock" ? "Marked not stock" : "Confirmed"} by ${esc(l.reviewer?.name || "")}</div>
-      <div class="actions">${b("reopen", "Undo")}${l.match_status === "not_stock" ? "" : realloc}</div>`;
+      <div class="actions">${b("reopen", "Undo")}${l.match_status === "not_stock" ? "" : realloc}${fixes}</div>`;
   }
   const buttons = [];
   const creator = session?.person?.can_create_item;
   // Waiting for a stock item to be created (Nicola, 2026-11-17).
   if (l.match_status === "flagged_new") {
     if (creator) buttons.push(b("create", "New item", ""));
-    buttons.push(b("choose", "Change"), b("not_stock", "Not stock"), realloc);
+    buttons.push(b("choose", "Change"), b("not_stock", "Not stock"), realloc, fixes);
     return `${creator ? "" : `<div class="muted">Waiting for someone who adds stock items. Change it if you find the item after all.</div>`}
       <div class="actions">${buttons.join("")}</div>`;
   }
@@ -3373,7 +3376,7 @@ function lineActions(l) {
   buttons.push(b("not_stock", "Not stock"));
   if (isOpen(l) && creator) buttons.push(b("create", "New item"));
   if (isOpen(l) && !creator) buttons.push(b("new_item", "Needs a new item"));
-  buttons.push(realloc);
+  buttons.push(realloc, fixes);
   return `<div class="actions">${buttons.join("")}</div>`;
 }
 
@@ -3425,6 +3428,11 @@ function drawLines() {
       <td>${statusChip(l)}</td>
     </tr>`;
   }).join("") || `<tr><td colspan="8" class="muted">No lines in this view.</td></tr>`;
+  // Lines removed and amounts corrected before acceptance (D-060).
+  const log = current.line_log || [];
+  if (log.length) $("lines").insertAdjacentHTML("beforeend", `<tr><td colspan="8" class="muted">${log.map((g) => g.action === "removed"
+    ? `Removed: ${esc(g.line?.raw_description || "a line")}${g.old_total != null ? ` · ${esc(String(g.old_total))}` : ""} by ${esc(g.people?.name || "")}, ${whenText(g.changed_at)}. ${esc(g.reason)}`
+    : `Amount changed from ${esc(String(g.old_total ?? "nothing"))} to ${esc(String(g.new_total))} by ${esc(g.people?.name || "")}, ${whenText(g.changed_at)}. ${esc(g.reason)}`).join("<br>")}</td></tr>`);
 }
 
 // Corrections (D-044): accept an invoice whose total is wrong, reject an accepted one.
@@ -3538,6 +3546,23 @@ $("lines").addEventListener("click", async (ev) => {
     const v = prompt(`How many arrived? Count in the same packs as the invoice (cases, packets), not single units. 0 if none came.\n${line.raw_description}${line.raw_size ? " (" + line.raw_size + ")" : ""}\nThe invoice says ${line.printed_qty ?? "—"}.`, String(line.handwritten_qty ?? line.printed_qty ?? ""));
     if (v == null) return;
     try { render(await api("review_line", { body: { line_id: line.id, decision: "count", quantity: v.trim() } })); }
+    catch (e) { showError(e); }
+    return;
+  }
+  if (decision === "amount") {
+    const what = `${line.raw_description}${line.raw_size ? " (" + line.raw_size + ")" : ""}`;
+    const v = prompt(`What is this line's total on the slip, including VAT?\n${what}\nRead as ${line.line_total_incl ?? "nothing"}. For a saving or discount put a minus in front, e.g. -28.`, String(line.line_total_incl ?? ""));
+    if (v == null || !v.trim()) return;
+    const why = prompt("Why is it changing? (e.g. Savextra is a saving, read as a charge)", "");
+    if (why == null || !why.trim()) return;
+    try { render(await api("review_line", { body: { line_id: line.id, decision: "amount", total: v.trim(), reason: why.trim() } })); }
+    catch (e) { showError(e); }
+    return;
+  }
+  if (decision === "remove") {
+    const why = prompt(`Remove this line from the invoice?\n${line.raw_description}${line.raw_size ? " (" + line.raw_size + ")" : ""} · ${line.line_total_incl ?? ""}\nSay why (e.g. read twice: same as the tomato paste above). A copy is kept.`, "");
+    if (why == null || !why.trim()) return;
+    try { render(await api("review_line", { body: { line_id: line.id, decision: "remove", reason: why.trim() } })); }
     catch (e) { showError(e); }
     return;
   }
