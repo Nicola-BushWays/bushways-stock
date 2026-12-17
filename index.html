@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-12b</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-17a</p>
 </header>
 
 <main>
@@ -5736,7 +5736,13 @@ $("st-begin").addEventListener("click", async () => {
     const spot = $("st-kind").value === "mid_month" && document.querySelector('input[name="st-scope"]:checked').value === "some";
     const sections = spot ? stChosenSections() : null;
     if (spot && !sections.length) throw new Error("Tick at least one section to count, or choose Everything.");
-    drawTake(await api("start_stock_take", { body: { location_id: $("st-camp").value, kind: $("st-kind").value, month: $("st-month").value, sections } }));
+    const started = await api("start_stock_take", { body: { location_id: $("st-camp").value, kind: $("st-kind").value, month: $("st-month").value, sections } });
+    drawTake(started);
+    // D-061: Start opens a count already being done rather than a new empty one.
+    if (started.reopened) {
+      const done = started.lines.filter((l) => l.counted_qty != null).length;
+      $("st-top-error").innerHTML = `<div class="extra" style="margin-top:8px;display:block"><b>This camp already has stock take ${esc(started.take.number)} being counted, so it has been opened for you.</b> ${done} of ${started.lines.length} counted so far. Carry on from here.</div>`;
+    }
   } catch (e) { $("st-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   $("st-begin").disabled = false;
 });
