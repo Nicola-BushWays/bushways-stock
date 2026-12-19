@@ -318,7 +318,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-17a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-19a</p>
 </header>
 
 <main>
@@ -541,7 +541,7 @@
    <div id="view-orders" hidden>
     <section class="card" id="or-list-card">
       <h2>Orders</h2>
-      <p class="muted">Make an order from a stock list: an order to Base, or an order from a supplier. Type how many of each item. <b>On hand</b> is what the records hold; it doesn't drop as stock is used until the month-end count. <b>Counted</b> is what was on the shelf at the latest count handed in, with its date: do a mid-month count first and order from that. Quantities are single units, as stock is counted.</p>
+      <p class="muted">Make an order from a stock list: an order to Base, or an order from a supplier. Type how many of each item. <b>On hand</b> is what the records hold; it doesn't drop as stock is used until the month-end count. <b>Last count</b> is what was on the shelf at the latest count handed in, with its date. <b>In</b> and <b>Out</b> are deliveries, transfers and returns since then. Type <b>This count</b> as you check the shelf, and <b>Used</b> works itself out: last count + in − out − this count. This count is saved as a mid-month count, which never changes stock, and is handed in when the order is placed, so it becomes next week's last count. Quantities are single units, as stock is counted.</p>
       <div class="row">
         <div><label for="or-kind">Kind of order</label><select id="or-kind"><option value="camp">Camp order to Base</option><option value="supplier">Order from a supplier</option></select></div>
         <div><label for="or-camp">For</label><select id="or-camp"></select></div>
@@ -1460,6 +1460,7 @@ function startApp() {
 // is locked and checked against the load sheets or invoices it came on.
 let orData = null, orSaveTimer = null;
 const orPending = new Map(); // stock_item_id → quantity typed, not yet saved
+const orCountPending = new Map(); // stock_item_id → count typed on the order (D-062), not yet saved
 const OR_KIND = { camp: "Camp order to Base", supplier: "Order from a supplier" };
 const OR_STATUS = { draft: "Draft", placed: "Placed", complete: "Complete" };
 
@@ -1560,6 +1561,14 @@ const orDelivered = (i) => !orPacked(i) ? i.quantity - (i.delivered || 0)
 // The day of the latest count beside each item (D-054), as "12 Dec".
 const orCountedOn = (d) => d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "";
 
+// Used since the last count (D-062): last count + in − out − this count.
+// Anything broken, spilt or given away shows here too.
+function orUsedText(i) {
+  if (i.counted == null || i.this_count == null) return `<span class="muted">–</span>`;
+  const n = Math.round((i.counted + (i.in_qty || 0) - (i.out_qty || 0) - i.this_count) * 1000) / 1000;
+  return n < 0 ? `<span class="sf-short" title="More counted than the last count and goods in">${orPacked(i) ? orKg(n) : fmtQty(n)}</span>` : `<b>${orPacked(i) ? orKg(n) : fmtQty(n)}</b>`;
+}
+
 function drawOrderLines() {
   const o = orData.order, draft = o.status === "draft", checked = orData.deliveries.length > 0;
   const sheet = $("or-sheet").value, q = $("or-search").value.trim().toLowerCase(), only = $("or-only").checked;
@@ -1567,16 +1576,21 @@ function drawOrderLines() {
   let html = "", group = null;
   for (const i of rows) {
     const g = `${i.sheet} · ${i.category}`;
-    if (g !== group) { html += `<tr><td colspan="${checked ? 7 : 5}" class="st-group">${esc(g)}</td></tr>`; group = g; }
+    if (g !== group) { html += `<tr><td colspan="${checked ? 11 : 9}" class="st-group">${esc(g)}</td></tr>`; group = g; }
     const short = checked && i.quantity > 0 ? orDelivered(i) : 0;
     const packed = orPacked(i), unit = (n) => packed ? orKg(n) : fmtQty(n);
     html += `<tr><td>${esc(i.name)}</td><td class="sz">${esc(packed ? i.pack : i.size)}</td><td class="num muted">${packed ? orKg(i.on_hand) : fmtQty(i.on_hand)}</td>
       <td class="num">${i.counted == null ? `<span class="muted">–</span>` : `<b>${packed ? orKg(i.counted) : fmtQty(i.counted)}</b><div class="muted">${esc(orCountedOn(i.counted_on))}</div>`}</td>
+      <td class="num">${i.in_qty ? unit(i.in_qty) : `<span class="muted">${i.counted == null ? "–" : "0"}</span>`}</td>
+      <td class="num">${i.out_qty ? unit(i.out_qty) : `<span class="muted">${i.counted == null ? "–" : "0"}</span>`}</td>
+      <td class="num">${draft ? `<input type="number" inputmode="decimal" min="0" step="any" value="${i.this_count ?? ""}" data-or-count="${i.id}" style="width:72px;min-width:0" aria-label="This count${packed ? ", kg" : ""}">${packed ? `<div class="muted">kg</div>` : ""}`
+        : i.this_count == null ? `<span class="muted">–</span>` : `<b>${unit(i.this_count)}</b>`}</td>
+      <td class="num" data-or-used="${i.id}">${orUsedText(i)}</td>
       <td class="num">${draft ? `<input type="number" inputmode="decimal" min="0" step="any" value="${i.quantity ? (packed ? orPacks(i) : i.quantity) : ""}" data-or-qty="${i.id}" style="width:72px;min-width:0" aria-label="${packed ? "Order, packs" : "Order"}">${packed ? `<div class="muted" data-or-kg="${i.id}">packs${i.quantity ? ` ≈ ${orKg(i.quantity)}` : ""}</div>` : ""}`
         : i.quantity ? `<b>${esc(orQtyText(i))}</b>` : `<span class="muted">–</span>`}</td>
       ${checked ? `<td class="num">${i.delivered ? `${unit(i.delivered)}${packed ? `<div class="muted">≈ ${fmtQty(Math.round(i.delivered / i.pack_kg * 10) / 10)} packs</div>` : ""}` : `<span class="muted">–</span>`}</td><td class="num">${short > 0 ? `<span class="sf-short">${unit(short)} short</span>` : i.quantity && short < 0 ? `<span class="muted">${unit(-short)} over</span>` : i.quantity ? `<span style="color:var(--ok)">✓</span>` : ""}</td>` : ""}</tr>`;
   }
-  $("or-lines").innerHTML = rows.length ? `<div class="table-wrap"><table class="sf-tbl"><thead><tr><th>Item</th><th class="sz">Size</th><th class="num">On hand</th><th class="num">Counted</th><th class="num">${draft ? "Order" : "Ordered"}</th>${checked ? `<th class="num">Delivered</th><th class="num"></th>` : ""}</tr></thead><tbody>${html}</tbody></table></div>`
+  $("or-lines").innerHTML = rows.length ? `<div class="table-wrap"><table class="sf-tbl"><thead><tr><th>Item</th><th class="sz">Size</th><th class="num">On hand</th><th class="num">Last count</th><th class="num">In</th><th class="num">Out</th><th class="num">This count</th><th class="num">Used</th><th class="num">${draft ? "Order" : "Ordered"}</th>${checked ? `<th class="num">Delivered</th><th class="num"></th>` : ""}</tr></thead><tbody>${html}</tbody></table></div>`
     : `<p class="muted">${only ? "Nothing ordered yet." : "No items match."}</p>`;
 }
 for (const id of ["or-sheet", "or-only"]) $(id).addEventListener("change", drawOrderLines);
@@ -1584,6 +1598,20 @@ $("or-search").addEventListener("input", drawOrderLines);
 
 // Quantities save about a second after typing stops.
 $("or-lines").addEventListener("input", (ev) => {
+  const cnt = ev.target.closest("[data-or-count]");
+  if (cnt) {
+    const id = cnt.dataset.orCount, raw = cnt.value.trim();
+    const it = orData.items.find((i) => i.id === id);
+    const v = raw === "" ? null : Math.max(0, Number(raw) || 0);
+    if (it) it.this_count = v;
+    const used = $("or-lines").querySelector(`[data-or-used="${id}"]`);
+    if (used && it) used.innerHTML = orUsedText(it);
+    orCountPending.set(id, v);
+    clearTimeout(orSaveTimer);
+    orSaveTimer = setTimeout(orFlush, 1000);
+    $("or-status").innerHTML = `<div class="muted">Saving…</div>`;
+    return;
+  }
   const inp = ev.target.closest("[data-or-qty]");
   if (!inp) return;
   const typed = Math.max(0, Number(inp.value) || 0);
@@ -1599,6 +1627,18 @@ $("or-lines").addEventListener("input", (ev) => {
 });
 async function orFlush() {
   clearTimeout(orSaveTimer);
+  if (orCountPending.size && orData) {
+    const counts = [...orCountPending].map(([stock_item_id, counted_qty]) => ({ stock_item_id, counted_qty }));
+    orCountPending.clear();
+    try {
+      const r = await api("save_order_counts", { body: { order_id: orData.order.id, counts } });
+      if (!orData.order.count) orData.order.count = { id: r.stock_take_id, status: "counting" };
+      $("or-status").innerHTML = `<div class="muted">Saved.</div>`;
+    } catch (e) {
+      for (const c of counts) if (!orCountPending.has(c.stock_item_id)) orCountPending.set(c.stock_item_id, c.counted_qty);
+      $("or-status").innerHTML = `<div class="error">Counts not saved: ${esc(e.message)}. They will try again when you type.</div>`;
+    }
+  }
   if (!orPending.size || !orData) return;
   const lines = [...orPending].map(([stock_item_id, quantity]) => ({ stock_item_id, quantity }));
   orPending.clear();
