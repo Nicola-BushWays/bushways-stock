@@ -326,7 +326,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-19c</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-19d</p>
 </header>
 
 <main>
@@ -549,7 +549,7 @@
    <div id="view-orders" hidden>
     <section class="card" id="or-list-card">
       <h2>Orders</h2>
-      <p class="muted">Make an order from a stock list: an order to Base, or an order from a supplier. Type how many of each item. <b>On hand</b> is what the records hold; it doesn't drop as stock is used until the month-end count. <b>Last count</b> is what was on the shelf at the latest count handed in, with its date. <b>In − Out</b> is deliveries and transfers in, less transfers out and returns, since then. Type <b>This count</b> as you check the shelf, or take it from a count already handed in on the Stock take tab, and <b>Used</b> works itself out: last count + in − out − this count. A count typed here is saved as a mid-month count, which never changes stock, and is handed in when the order is placed, so it becomes next week's last count. Quantities are single units, as stock is counted.</p>
+      <p class="muted">Make an order from a stock list: an order to Base, or an order from a supplier. Type how many of each item. <b>Last count</b> is what was on the shelf at the latest count handed in, with its date. <b>In − Out</b> is deliveries and transfers in, less transfers out and returns, since then. Type <b>This count</b> as you check the shelf, or take it from a count already handed in on the Stock take tab, and <b>Used</b> works itself out: last count + in − out − this count. A count typed here is saved as a mid-month count, which never changes stock, and is handed in when the order is placed, so it becomes next week's last count. Quantities are single units, as stock is counted.</p>
       <div class="row">
         <div><label for="or-kind">Kind of order</label><select id="or-kind"><option value="camp">Camp order to Base</option><option value="supplier">Order from a supplier</option></select></div>
         <div><label for="or-camp">For</label><select id="or-camp"></select></div>
@@ -1626,11 +1626,10 @@ function drawOrderLines() {
   let html = "", group = null;
   for (const i of rows) {
     const g = `${i.sheet} · ${i.category}`;
-    if (g !== group) { html += `<tr><td colspan="${checked ? 10 : 8}" class="st-group">${esc(g)}</td></tr>`; group = g; }
+    if (g !== group) { html += `<tr><td colspan="${checked ? 9 : 7}" class="st-group">${esc(g)}</td></tr>`; group = g; }
     const short = checked && i.quantity > 0 ? orDelivered(i) : 0;
     const packed = orPacked(i), unit = (n) => packed ? orKg(n) : fmtQty(n);
-    html += `<tr><td>${esc(i.name)}</td><td class="sz">${esc(packed ? i.pack : i.size)}</td><td class="num muted">${packed ? orKg(i.on_hand) : fmtQty(i.on_hand)}</td>
-      <td class="num">${i.counted == null ? `<span class="muted">–</span>` : `<b>${packed ? orKg(i.counted) : fmtQty(i.counted)}</b><div class="muted">${esc(orCountedOn(i.counted_on))}</div>`}</td>
+    html += `<tr><td>${esc(i.name)}</td><td class="sz">${esc(packed ? i.pack : i.size)}</td>      <td class="num">${i.counted == null ? `<span class="muted">–</span>` : `<b>${packed ? orKg(i.counted) : fmtQty(i.counted)}</b><div class="muted">${esc(orCountedOn(i.counted_on))}</div>`}</td>
       <td class="num">${orNetText(i, unit)}</td>
       <td class="num or-key">${draft && !o.count_from ? `<input type="number" inputmode="decimal" min="0" step="any" value="${i.this_count ?? ""}" data-or-count="${i.id}" style="width:72px;min-width:0" aria-label="This count${packed ? ", kg" : ""}">${packed ? `<div class="muted">kg</div>` : ""}`
         : i.this_count == null ? `<span class="muted">–</span>` : `<b>${unit(i.this_count)}</b>`}</td>
@@ -1639,7 +1638,7 @@ function drawOrderLines() {
         : i.quantity ? `<b>${esc(orQtyText(i))}</b>` : `<span class="muted">–</span>`}</td>
       ${checked ? `<td class="num">${i.delivered ? `${unit(i.delivered)}${packed ? `<div class="muted">≈ ${fmtQty(Math.round(i.delivered / i.pack_kg * 10) / 10)} packs</div>` : ""}` : `<span class="muted">–</span>`}</td><td class="num">${short > 0 ? `<span class="sf-short">${unit(short)} short</span>` : i.quantity && short < 0 ? `<span class="muted">${unit(-short)} over</span>` : i.quantity ? `<span style="color:var(--ok)">✓</span>` : ""}</td>` : ""}</tr>`;
   }
-  $("or-lines").innerHTML = rows.length ? `<div class="table-wrap"><table class="sf-tbl or-grid"><thead><tr><th>Item</th><th class="sz">Size</th><th class="num">On hand</th><th class="num">Last count</th><th class="num" title="Deliveries and transfers in, less transfers out and returns, since the last count">In − Out</th><th class="num">This count</th><th class="num">Used</th><th class="num">${draft ? "Order" : "Ordered"}</th>${checked ? `<th class="num">Delivered</th><th class="num"></th>` : ""}</tr></thead><tbody>${html}</tbody></table></div>`
+  $("or-lines").innerHTML = rows.length ? `<div class="table-wrap"><table class="sf-tbl or-grid"><thead><tr><th>Item</th><th class="sz">Size</th><th class="num">Last count</th><th class="num" title="Deliveries and transfers in, less transfers out and returns, since the last count">In − Out</th><th class="num">This count</th><th class="num">Used</th><th class="num">${draft ? "Order" : "Ordered"}</th>${checked ? `<th class="num">Delivered</th><th class="num"></th>` : ""}</tr></thead><tbody>${html}</tbody></table></div>`
     : `<p class="muted">${only ? "Nothing ordered yet." : "No items match."}</p>`;
 }
 for (const id of ["or-sheet", "or-only"]) $(id).addEventListener("change", drawOrderLines);
