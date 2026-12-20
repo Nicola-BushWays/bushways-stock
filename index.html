@@ -326,7 +326,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-19d</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-20a</p>
 </header>
 
 <main>
@@ -1331,8 +1331,21 @@ const locked = () => current?.invoice?.status === "accepted";
 // Inside the App (root D-033): the App's pass from its own sign-in. Only
 // found on the App's own site, as sessionStorage belongs to one site.
 function appPass() {
-  try { return JSON.parse(sessionStorage.getItem("bw_signin") || "null")?.token || null; } catch { return null; }
+  try {
+    let me = JSON.parse(sessionStorage.getItem("bw_signin") || "null");
+    // A phone keeps the App's sign-in for 60 days in bw_keep (root D-017), but
+    // only the App's front page brought it back. A phone that reopens the App
+    // straight onto Stock had none, fell back to Stock's own sign-in and lost
+    // the way back to the other tools (Nicola, 2026-12-20). Bring it back here too.
+    if (!me) {
+      const kept = JSON.parse(localStorage.getItem("bw_keep") || "null");
+      if (kept?.me?.token && kept.until > Date.now()) { me = kept.me; sessionStorage.setItem("bw_signin", JSON.stringify(me)); }
+    }
+    return me?.token || null;
+  } catch { return null; }
 }
+// Opened as the App's stock.html (not the old phone link, which is Stock alone).
+const IN_APP = /\/stock\.html$/.test(location.pathname);
 
 async function api(action, { body, query = "" } = {}) {
   const headers = {};
@@ -1435,7 +1448,8 @@ $("sign-out").addEventListener("click", signOut);
 function startApp() {
   $("signin-card").hidden = true;
   $("signed-in-card").hidden = false;
-  $("to-tools").hidden = !session.app;
+  // Always a way back to the other tools inside the App, however Stock was signed in to.
+  $("to-tools").hidden = !(session.app || IN_APP);
   $("app").hidden = false;
   $("who").textContent = session.person.name;
   $("who-extra").textContent = session.person.can_create_item ? "· can create stock items" : "";
