@@ -77,6 +77,9 @@
 
   .pages { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
   .page { width: 120px; text-align: center; font-size: 12px; }
+  .page .turns { display: flex; gap: 4px; justify-content: center; margin: 4px 0; }
+  .page .turns button { padding: 5px 8px; }
+  .page .sideways { color: #a33; font-weight: 600; margin: 4px 0; }
   .page img { width: 120px; height: 160px; object-fit: cover; border-radius: 6px; border: 1px solid var(--sand); display: block; margin-bottom: 6px; cursor: zoom-in; }
   input[type=file] { display: none; }
 
@@ -326,7 +329,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-20a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-23a</p>
 </header>
 
 <main>
@@ -3108,20 +3111,57 @@ $("camp").addEventListener("change", () => {
   keepPages();
 });
 
+// A photo of an invoice page wider than it is tall was taken sideways.
+// Mr Veg's Maun invoices read sideways put amounts and VAT rates on the wrong
+// lines (IN277671, 674, 677, 679, 2026-12-23); the same photos turned upright
+// read to the thebe. So a sideways page says so, and every page can be turned.
+const isSideways = (img) => img.naturalWidth > img.naturalHeight * 1.05;
+function turnPhoto(dataUrl, clockwise) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = img.height; c.height = img.width;
+      const g = c.getContext("2d");
+      g.translate(c.width / 2, c.height / 2);
+      g.rotate((clockwise ? 90 : -90) * Math.PI / 180);
+      g.drawImage(img, -img.width / 2, -img.height / 2);
+      resolve(c.toDataURL("image/jpeg", 0.88));
+    };
+    img.onerror = () => reject(new Error("The photo could not be turned."));
+    img.src = dataUrl;
+  });
+}
 function drawPages() {
   keepPages();
   $("pages").innerHTML = photos.map((p, i) => `
     <div class="page">
       <img src="${p.dataUrl}" data-view="${i}" alt="Page ${i + 1}">
-      Page ${i + 1}<br>
+      Page ${i + 1}
+      <div class="sideways" data-sideways="${i}" hidden>Sideways: turn it so the writing reads across</div>
+      <div class="turns">
+        <button type="button" class="secondary small" data-turn="${i}" data-dir="left" title="Turn left" ${busy ? "disabled" : ""}>&#8634; Left</button>
+        <button type="button" class="secondary small" data-turn="${i}" data-dir="right" title="Turn right" ${busy ? "disabled" : ""}>Right &#8635;</button>
+      </div>
       <button type="button" class="secondary small" data-remove="${i}" ${busy ? "disabled" : ""}>Remove</button>
     </div>`).join("");
+  for (const img of $("pages").querySelectorAll("img[data-view]")) {
+    const mark = () => { const w = $("pages").querySelector(`[data-sideways="${img.dataset.view}"]`); if (w) w.hidden = !isSideways(img); };
+    if (img.complete && img.naturalWidth) mark(); else img.addEventListener("load", mark, { once: true });
+  }
   $("read").disabled = busy || photos.length === 0;
   $("pages-hint").hidden = photos.length > 0;
 }
-$("pages").addEventListener("click", (ev) => {
+$("pages").addEventListener("click", async (ev) => {
   const rm = ev.target.closest("[data-remove]");
   if (rm && !busy) { photos.splice(+rm.dataset.remove, 1); drawPages(); return; }
+  const turn = ev.target.closest("[data-turn]");
+  if (turn && !busy) {
+    const i = +turn.dataset.turn;
+    try { photos[i] = { ...photos[i], dataUrl: await turnPhoto(photos[i].dataUrl, turn.dataset.dir === "right") }; drawPages(); }
+    catch (e) { showError(e); }
+    return;
+  }
   const v = ev.target.closest("[data-view]");
   if (v) openViewer(photos[+v.dataset.view].dataUrl);
 });
@@ -3131,6 +3171,8 @@ $("pages").addEventListener("click", (ev) => {
 $("read").addEventListener("click", async () => {
   const location_id = $("camp").value;
   if (!location_id) return showError(new Error("Choose the camp first."));
+  const sideways = [...$("pages").querySelectorAll("img[data-view]")].filter((img) => img.naturalWidth && isSideways(img)).map((img) => +img.dataset.view + 1);
+  if (sideways.length && !confirm(`Page ${sideways.join(" and ")} ${sideways.length > 1 ? "are" : "is"} sideways. Turn ${sideways.length > 1 ? "them" : "it"} with the Left or Right button first, so the writing reads across: a sideways invoice can be read wrong.\n\nRead anyway?`)) return;
   clearError();
   setBusy(true);
   const started = Date.now();
