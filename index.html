@@ -329,7 +329,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-23a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-24a</p>
 </header>
 
 <main>
@@ -2631,11 +2631,15 @@ function alCodeOptions(company, sel) {
 }
 
 // What the tool would propose for a line, given the rations tick: the
-// company's rations account, or its account for the line's stock sheet.
-function alPropose(l) {
+// company's rations account, or its account for the line's stock sheet. A
+// not-stock line from a fresh produce supplier (Mr Veg) gets the company's
+// Fruit and Veg account (Safaris has no rations account, so that too).
+// Same rule as loadAllocation() on the server.
+function alPropose(l, rations = $("al-rations").checked) {
   if (!l.company) return null;
-  if ($("al-rations").checked) return alRule(l.company, "rations");
-  return l.sheet ? alRule(l.company, l.sheet) : null;
+  const produce = al.invoice.fresh_produce && !l.sheet ? alRule(l.company, "Fruit and Veg") : null;
+  if (rations) return alRule(l.company, "rations") ?? produce;
+  return l.sheet ? alRule(l.company, l.sheet) : produce;
 }
 
 function drawAllocation() {
@@ -2648,7 +2652,7 @@ function drawAllocation() {
   $("al-edit").hidden = locked;
   $("al-rations").checked = !!(locked ? inv.allocation_rations : al.rationsTick ?? inv.rations_proposed);
   $("al-rations-hint").textContent = inv.rations_proposed && !locked
-    ? "Ticked because the invoice mentions rations. Untick it if this is guest food." : "";
+    ? "Ticked because the invoice says staff or rations. Untick it if this is guest food." : "";
   $("al-all-company").innerHTML = alCompanyOptions(al.lines[0]?.company);
   $("al-all-code").innerHTML = alCodeOptions($("al-all-company").value, null);
   $("al-lines").innerHTML = al.lines.map((l, i) => {
@@ -2753,7 +2757,7 @@ $("al-lines").addEventListener("change", (ev) => {
 $("al-rations").addEventListener("change", () => {
   const was = !$("al-rations").checked;
   for (const l of al.lines) {
-    const before = !l.company ? null : was ? alRule(l.company, "rations") : l.sheet ? alRule(l.company, l.sheet) : null;
+    const before = alPropose(l, was);
     if (l.code === before || !l.code) l.code = alPropose(l);
   }
   al.rationsTick = $("al-rations").checked;
