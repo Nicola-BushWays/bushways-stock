@@ -329,7 +329,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-24a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-28a</p>
 </header>
 
 <main>
@@ -369,6 +369,7 @@
         <button type="button" class="secondary small" data-tab="receive" aria-pressed="false">Receiving</button>
         <button type="button" class="secondary small" data-tab="returns" aria-pressed="false">Returns</button>
         <button type="button" class="secondary small" data-tab="transfers" aria-pressed="false">Transfers</button>
+        <button type="button" class="secondary small" data-tab="office" aria-pressed="false" id="tab-office" hidden>Office use</button>
         <button type="button" class="secondary small" data-tab="sheet" aria-pressed="false">Stock sheets</button>
         <button type="button" class="secondary small" data-tab="take" aria-pressed="false">Stock take</button>
         <button type="button" class="secondary small" data-tab="orders" aria-pressed="false">Orders</button>
@@ -710,6 +711,37 @@
     </section>
    </div>
 
+   <!-- Office use (D-065): Base stock used in Base's own office -->
+   <div id="view-office" hidden>
+    <section class="card">
+      <h2>Issue to office use</h2>
+      <p class="muted">Tea, coffee, toilet paper, cleaning and anything else Base uses in the office rather than on safari. Add what is going, then Issue: it comes out of Base stock at its average cost and is charged to <b id="of-account">Shifting Sands 4077 Tea &amp; cleaning &amp; water refill</b>.</p>
+      <div class="row"><div><button type="button" class="secondary" id="of-add">+ Add an item</button></div></div>
+      <div id="of-error"></div>
+    </section>
+    <section class="card" id="of-card" hidden>
+      <h2 id="of-title"></h2>
+      <div class="muted" id="of-meta"></div>
+      <div class="creator-list" id="of-lines" style="margin-top:12px"></div>
+      <div class="row" id="of-date-box" style="margin-top:14px" hidden>
+        <div><label for="of-date">Date</label><input type="date" id="of-date"></div>
+      </div>
+      <div class="accept-bar" id="of-bar"></div>
+      <div id="of-action-error"></div>
+    </section>
+    <section class="card">
+      <h2>Office use by month</h2>
+      <p class="muted">Everything issued to the office in a month, item by item, with its value in pula excluding VAT, for the journal and to compare month by month.</p>
+      <div class="row"><div><label for="ofr-month">Month</label><input type="text" id="ofr-month" placeholder="2026-12" inputmode="numeric" class="rc-qty" style="width:110px"></div>
+        <div><button type="button" class="secondary small" id="ofr-show">Show</button></div></div>
+      <div class="creator-list" id="ofr-list" style="margin-top:10px"></div>
+    </section>
+    <section class="card">
+      <h2>Issued</h2>
+      <div class="recent-list" id="of-list"><span class="muted">Loading…</span></div>
+    </section>
+   </div>
+
    <!-- The monthly stock sheet: a camp's month in the layout of Base's Excel -->
    <div id="view-sheet" hidden>
     <section class="card">
@@ -1040,6 +1072,21 @@
     <div class="buttons">
       <button type="button" class="secondary" data-close>Cancel</button>
       <button type="button" id="tfm-go">Add to transfer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add an item to office use (D-065) -->
+<div class="modal-back" id="of-add-modal">
+  <div class="modal">
+    <h3>Add an item for the office</h3>
+    <div class="muted">Search what Base holds.</div>
+    <div class="field"><label for="ofm-search">Item</label><input type="search" id="ofm-search" placeholder="e.g. toilet paper"><div class="pick-list" id="ofm-list"></div></div>
+    <div class="field"><label for="ofm-qty">How many, in single units</label><input type="text" id="ofm-qty" inputmode="decimal" class="rc-qty"></div>
+    <div id="ofm-error"></div>
+    <div class="buttons">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="button" id="ofm-go">Add</button>
     </div>
   </div>
 </div>
@@ -1465,6 +1512,8 @@ function startApp() {
   const TAB_FNS = { invoices: ["invoices"], loads: ["load_sheets"], receive: ["receiving", "correct_delivery"], returns: ["returns", "decide_returns"],
     transfers: ["transfers"], sheet: ["sheets"], take: ["stock_take", "approve_count"], orders: ["orders"], safaris: ["safaris"], stock: ["stock_list", "on_hand"] };
   for (const [tab, fns] of Object.entries(TAB_FNS)) document.querySelector(`[data-tab="${tab}"]`).hidden = !has(...fns);
+  // Office use (D-065): the Transfers tick at Bush Ways Base, worked out by the server.
+  $("tab-office").hidden = !session.person.office_use;
   ensureLocations().then(restorePages).catch(() => showError(new Error(NO_CAMPS + " Reload the page to try again.")));
   if (has("invoices")) loadRecent();
   if (has("stock_list")) loadCreators();
@@ -2957,6 +3006,7 @@ function showView(name) {
   $("view-receive").hidden = name !== "receive";
   $("view-returns").hidden = name !== "returns";
   $("view-transfers").hidden = name !== "transfers";
+  $("view-office").hidden = name !== "office";
   $("view-sheet").hidden = name !== "sheet";
   $("view-take").hidden = name !== "take";
   $("view-allocate").hidden = name !== "allocate";
@@ -2969,6 +3019,7 @@ function showView(name) {
   else try { sessionStorage.removeItem(RC_OPEN_KEY); } catch {}
   if (name === "returns") loadReturns();
   if (name === "transfers") loadTransfers();
+  if (name === "office") loadOffice();
   if (name === "sheet") openStockSheet();
   if (name === "take") openStockTakes();
   if (name === "allocate") openAllocate();
@@ -5631,10 +5682,137 @@ $("tfa-list").addEventListener("click", async (ev) => {
   } catch (e) { $("tfa-list").insertAdjacentHTML("afterbegin", `<div class="error">${esc(e.message)}</div>`); }
 });
 
+// --- Office use (D-065) ---------------------------------------------------------
+// Base stock used in Base's own office. One draft at a time; Issue takes it out
+// of Base stock at average cost, charged to Shifting Sands 4077. Nothing
+// receives it. The date can be in this month or last, so a month can be
+// finished early in the next one, until that month's count at Base is approved.
+let ofInfo = null, ofSheet = null, ofItems = [], ofPick = null;
+const ofCanManage = () => session?.person?.office_use === "manage";
+async function loadOffice() {
+  $("of-error").innerHTML = "";
+  $("of-add").hidden = !ofCanManage();
+  try {
+    ofInfo = await api("office_use");
+    if (ofInfo.account) $("of-account").textContent = ofInfo.account;
+    drawOfSheet(ofInfo.draft && ofInfo.draft.issue ? ofInfo.draft : null);
+    drawOfList();
+    if (!$("ofr-month").value) { $("ofr-month").value = isoToday().slice(0, 7); drawOfReport(); }
+  } catch (e) { $("of-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+function drawOfList() {
+  const day = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  $("of-list").innerHTML = (ofInfo.issued || []).map((i) => `<button type="button" class="secondary rc-done" data-of-open="${i.id}">Office use ${i.number} · ${day(i.issued_on)}<span class="rc-sub">${i.stock_office_issue_lines?.[0]?.count ?? 0} lines · issued by ${esc(i.issuer?.name || "")} · ${esc(monthName(i.stock_period))}</span></button>`).join("")
+    || `<span class="muted">Nothing issued to the office yet.</span>`;
+}
+$("of-list").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-of-open]");
+  if (!b) return;
+  try { drawOfSheet(await api("office_issue", { query: `&id=${b.dataset.ofOpen}` })); $("of-card").scrollIntoView({ behavior: "smooth" }); }
+  catch (e) { $("of-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+});
+function drawOfSheet(data) {
+  ofSheet = data;
+  $("of-action-error").innerHTML = "";
+  if (!data || !data.issue) { $("of-card").hidden = true; return; }
+  const i = data.issue, draft = i.status === "draft";
+  $("of-card").hidden = false;
+  $("of-title").textContent = draft ? "Office use · being put together" : `Office use ${i.number} · issued`;
+  $("of-meta").textContent = draft ? `Started by ${i.creator?.name || ""}. Charged to ${data.account || ""}.`
+    : `Issued ${new Date(i.issued_on + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} by ${i.issuer?.name || ""}, booked to ${monthName(i.stock_period)}. Charged to ${data.account || ""}. Value P ${money(data.value)} excl VAT.`;
+  $("of-lines").innerHTML = data.lines.map((l) => {
+    const it = l.stock_items || {};
+    const size = it.item_type === "variable_weight" ? "kg" : it.standard_size || "";
+    const cost = l.unit_cost_excl == null ? "" : ` <span class="muted">· P ${money(Number(l.quantity) * Number(l.unit_cost_excl))}</span>`;
+    const rm = draft && ofCanManage() ? `<div class="actions"><button type="button" class="secondary small" data-of-remove="${l.id}">Remove</button></div>` : "";
+    return `<div class="extra"><span style="flex:1 1 100%"><b>${fmtQty(l.quantity)} × ${esc(it.name || "")}</b>${size ? ` <span class="muted">${esc(size)}</span>` : ""}${cost}${rm}</span></div>`;
+  }).join("") || `<span class="muted">Nothing on it yet. Use + Add an item above.</span>`;
+  $("of-date-box").hidden = !(draft && ofCanManage());
+  if (draft) {
+    const t = isoToday();
+    const first = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
+    $("of-date").min = first; $("of-date").max = t;
+    if (!$("of-date").value || $("of-date").value < first || $("of-date").value > t) $("of-date").value = t;
+  }
+  $("of-bar").innerHTML = draft && ofCanManage()
+    ? `<button type="button" id="of-issue" ${data.lines.length ? "" : "disabled"}>Issue to office use</button><button type="button" class="secondary" id="of-discard">Discard</button><span class="muted">Issuing takes these out of Base stock and locks the list.</span>`
+    : draft ? `<span class="muted">Being put together by Base.</span>`
+    : `<span class="chip matched" style="font-size:14px;padding:4px 12px">Issued ✓</span>`;
+}
+$("of-add").addEventListener("click", async () => {
+  $("of-error").innerHTML = "";
+  try {
+    ofItems = (await api("office_items")).items.filter((i) => Number(i.quantity) > 0);
+    ofPick = null;
+    $("ofm-search").value = ""; $("ofm-qty").value = ""; $("ofm-list").innerHTML = ""; $("ofm-error").innerHTML = "";
+    openModal("of-add-modal");
+    $("ofm-search").focus();
+  } catch (e) { $("of-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+});
+$("ofm-search").addEventListener("input", () => {
+  const words = $("ofm-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = !words.length ? [] : ofItems.filter((i) => words.every((w) => `${i.name} ${i.category} ${i.standard_size || ""}`.toLowerCase().includes(w))).slice(0, 20);
+  $("ofm-list").innerHTML = hits.map((i) => `<button type="button" class="secondary" data-ofm-item="${i.id}" aria-pressed="${ofPick?.id === i.id}">${esc(i.name)}${i.standard_size ? ` · ${esc(i.standard_size)}` : ""} <span class="muted">· Base holds ${fmtQty(i.quantity)}</span></button>`).join("")
+    || (words.length ? `<span class="muted">Base doesn't hold anything matching that.</span>` : "");
+});
+$("ofm-list").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-ofm-item]");
+  if (!b) return;
+  ofPick = ofItems.find((i) => i.id === b.dataset.ofmItem);
+  document.querySelectorAll("#ofm-list [data-ofm-item]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+});
+$("ofm-go").addEventListener("click", async () => {
+  $("ofm-error").innerHTML = "";
+  if (!ofPick) { $("ofm-error").innerHTML = `<div class="error">Choose the item from the list.</div>`; return; }
+  $("ofm-go").disabled = true;
+  try {
+    drawOfSheet(await api("add_office_line", { body: { stock_item_id: ofPick.id, quantity: numText($("ofm-qty").value) } }));
+    closeModals();
+  } catch (e) { $("ofm-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  finally { $("ofm-go").disabled = false; }
+});
+$("of-lines").addEventListener("click", async (ev) => {
+  const rm = ev.target.closest("[data-of-remove]");
+  if (!rm) return;
+  try { drawOfSheet(await api("remove_office_line", { body: { line_id: rm.dataset.ofRemove } })); }
+  catch (e) { $("of-action-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+});
+$("of-bar").addEventListener("click", async (ev) => {
+  const id = ofSheet?.issue?.id;
+  $("of-action-error").innerHTML = "";
+  try {
+    if (ev.target.id === "of-issue") {
+      const on = $("of-date").value;
+      if (!confirm(`Issue these to office use, dated ${on}? They leave Base stock, booked to ${monthName(on.slice(0, 7) + "-01")}, and the list locks.`)) return;
+      drawOfSheet(await api("issue_office_use", { body: { issue_id: id, issued_on: on } }));
+      await loadOffice();
+      $("ofr-month").value = on.slice(0, 7); drawOfReport();
+    }
+    if (ev.target.id === "of-discard") {
+      if (!confirm("Discard this list? Nothing has left Base stock yet.")) return;
+      await api("discard_office_use", { body: { issue_id: id } });
+      ofSheet = null; $("of-card").hidden = true;
+      loadOffice();
+    }
+  } catch (e) { $("of-action-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+});
+async function drawOfReport() {
+  const month = $("ofr-month").value.trim();
+  $("ofr-list").innerHTML = `<span class="muted">Loading…</span>`;
+  try {
+    const r = await api("office_use_report", { query: `&month=${encodeURIComponent(month)}` });
+    $("ofr-list").innerHTML = !r.items.length ? `<span class="muted">Nothing issued to the office in ${esc(monthName(month + "-01"))}.</span>`
+      : `<div class="muted">${r.issues.length} issue${r.issues.length > 1 ? "s" : ""} · charged to ${esc(r.accounts.join(", "))}</div>`
+        + r.items.map((x) => `<div class="extra"><span style="flex:1 1 200px"><b>${fmtQty(x.quantity)} × ${esc(x.name || "")}</b>${x.size ? ` <span class="muted">${esc(x.size)}</span>` : ""} <span class="muted">· ${esc(x.sheet || "")}</span></span><span>P ${money(x.value)}</span></div>`).join("")
+        + `<div class="oh-total"><b>Total for ${esc(monthName(month + "-01"))}</b><b class="oh-total-figure">P ${money(r.total)}</b></div>`;
+  } catch (e) { $("ofr-list").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+$("ofr-show").addEventListener("click", drawOfReport);
+
 // --- The monthly stock sheet --------------------------------------------------------
 
 let ssData = null, ssTab = null;
-const SS_REASON = { receipt: "Delivery", correction: "Correction", extra: "Not on a load sheet", return_out: "Returned to Maun", return_in: "Return into Base stock", transfer_in: "Transfer in", transfer_out: "Transfer out", adjustment: "Adjustment", stock_take: "Stock take", opening: "Opening stock", issue: "Packed for a safari", credit: "Credit note", trip_return: "Back from a safari" };
+const SS_REASON = { receipt: "Delivery", correction: "Correction", extra: "Not on a load sheet", return_out: "Returned to Maun", return_in: "Return into Base stock", transfer_in: "Transfer in", transfer_out: "Transfer out", adjustment: "Adjustment", stock_take: "Stock take", opening: "Opening stock", issue: "Packed for a safari", credit: "Credit note", trip_return: "Back from a safari", office_use: "Office use" };
 async function openStockSheet() {
   $("ss-error").innerHTML = "";
   try {
