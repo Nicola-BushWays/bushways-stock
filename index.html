@@ -329,7 +329,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-28b</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-29a</p>
 </header>
 
 <main>
@@ -1131,7 +1131,9 @@
     <div class="muted">Item first, grouped like the camps' sheets: <b>Plate - Dinner</b>, <b>Duvet - Cover</b>. Make, size and colour in their own boxes.</div>
     <div class="field"><label for="ivi-grp">Group</label><select id="ivi-grp"></select></div>
     <div class="field"><label for="ivi-item">Item</label><input type="text" id="ivi-item" placeholder="e.g. Plate - Dinner"></div>
-    <div class="field"><label for="ivi-make">Make or brand</label><input type="text" id="ivi-make" placeholder="e.g. Nova"></div>
+    <div class="field" id="ivi-logo-box" hidden><label for="ivi-logo">Logo</label><select id="ivi-logo"></select></div>
+    <div class="field"><label for="ivi-make">Make</label><input type="text" id="ivi-make" placeholder="e.g. Nova"></div>
+    <div class="field"><label for="ivi-style">Style / code</label><input type="text" id="ivi-style" placeholder="e.g. J54"></div>
     <div class="field"><label for="ivi-size">Size</label><input type="text" id="ivi-size" placeholder="e.g. 26cm"></div>
     <div class="field"><label for="ivi-colour">Colour</label><input type="text" id="ivi-colour" placeholder="e.g. White"></div>
     <div class="field"><label for="ivi-note">Note</label><input type="text" id="ivi-note"></div>
@@ -6065,7 +6067,9 @@ function openIvItem(it) {
   $("ivi-title").textContent = it ? "Edit inventory item" : "New inventory item";
   $("ivi-grp").innerHTML = ivInfo.groups.map((g) => `<option>${esc(g)}</option>`).join("");
   $("ivi-grp").value = it?.grp || $("iv-group").value || ivInfo.groups[0];
-  for (const f of ["item", "make", "size", "colour", "note"]) $("ivi-" + f).value = it?.[f] || "";
+  $("ivi-logo").innerHTML = `<option value="">No logo</option>` + (ivInfo.logos || []).map((g) => `<option>${esc(g)}</option>`).join("");
+  for (const f of ["item", "logo", "make", "style", "size", "colour", "note"]) $("ivi-" + f).value = it?.[f] || "";
+  ivLogoShown();
   $("ivi-retire").hidden = !it;
   $("ivi-error").innerHTML = "";
   openModal("iv-item-modal");
@@ -6076,12 +6080,19 @@ $("iv-items").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-iv-edit]");
   if (b) openIvItem(ivInfo.items.find((i) => i.id === b.dataset.ivEdit));
 });
+// Logo is for uniform only (Nicola, 2026-12-29); other groups never send one.
+function ivLogoShown() {
+  const u = $("ivi-grp").value === "Uniform";
+  $("ivi-logo-box").hidden = !u;
+  if (!u) $("ivi-logo").value = "";
+}
+$("ivi-grp").addEventListener("change", ivLogoShown);
 $("ivi-go").addEventListener("click", async () => {
   $("ivi-error").innerHTML = "";
   $("ivi-go").disabled = true;
   try {
     const body = { id: ivEditing?.id || null, grp: $("ivi-grp").value };
-    for (const f of ["item", "make", "size", "colour", "note"]) body[f] = $("ivi-" + f).value;
+    for (const f of ["item", "logo", "make", "style", "size", "colour", "note"]) body[f] = $("ivi-" + f).value;
     await api("save_inventory_item", { body });
     closeModals();
     await loadInventory();
