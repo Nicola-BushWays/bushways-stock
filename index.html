@@ -329,7 +329,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-29a</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-30a</p>
 </header>
 
 <main>
@@ -750,12 +750,12 @@
       <p class="muted">Crockery, cutlery, glassware, servingware, kitchen and game drive equipment, linen, accessories and uniform. Kept apart from food, bar and cleaning: none of it shows on a weekly count, an order or a load sheet. Values are Base's average cost in pula, excluding VAT.</p>
       <div class="row">
         <div><label for="iv-group">Group</label><select id="iv-group"><option value="">All groups</option></select></div>
-        <div><label for="iv-search">Find</label><input type="search" id="iv-search" placeholder="e.g. plate"></div>
+        <div><label for="iv-search">Find</label><input type="search" id="iv-search" placeholder="Any word, e.g. ladies olive M"></div>
         <div><label><input type="checkbox" id="iv-held"> Only what Base holds</label></div>
         <div><button type="button" class="secondary" id="iv-new" hidden>+ New item</button></div>
       </div>
       <div id="iv-error"></div>
-      <div class="creator-list" id="iv-items" style="margin-top:10px"><span class="muted">Loading…</span></div>
+      <div id="iv-items" style="margin-top:10px"><span class="muted">Loading…</span></div>
     </section>
     <section class="card">
       <h2>Issue to a camp</h2>
@@ -5922,29 +5922,97 @@ async function loadInventory() {
     if (!$("ivr-month").value) { $("ivr-month").value = isoToday().slice(0, 7); drawIvReport(); }
   } catch (e) { $("iv-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
+// Base's inventory as a table, like a stock sheet in Excel (Nicola,
+// 2026-12-30): item, logo, size, colour, make and style each in their own
+// column, then quantity, average price and total. Under the headings, a
+// filter per column: words anywhere in the item ("ladies" finds every
+// Ladies shirt), and a drop-down for the others. Click a heading to sort
+// (again to reverse); rows stay in their group. A column with nothing in it
+// for the group chosen is left out. Each group has a heading (with the
+// account it is charged to) and a total. The head is drawn once per group
+// choice, so typing in a filter only redraws the rows and keeps its focus.
+const IV_COLS = [["logo", "Logo"], ["size", "Size"], ["colour", "Colour"], ["make", "Make"], ["style", "Style"]];
+let ivCols = [], ivBase = [], ivSort = { key: null, dir: 1 };
 function drawIvItems() {
   if (!ivInfo) return;
   const grp = $("iv-group").value, held = $("iv-held").checked;
-  const words = $("iv-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const rows = ivInfo.items.filter((i) => (!grp || i.grp === grp) && (!held || i.base_on_hand > 0)
-    && words.every((w) => `${i.grp} ${i.label}`.toLowerCase().includes(w)));
-  let html = "", last = null;
+  ivBase = ivInfo.items.filter((i) => (!grp || i.grp === grp) && (!held || i.base_on_hand > 0));
+  if (!ivBase.length) {
+    $("iv-items").innerHTML = `<span class="muted">${ivInfo.items.length ? "Nothing matches." : "No inventory items yet."}</span>`;
+    return;
+  }
+  ivCols = IV_COLS.filter(([f]) => ivBase.some((i) => i[f]));
+  const edit = ivCanManage();
+  const arrow = (k) => ivSort.key === k ? (ivSort.dir > 0 ? " ▲" : " ▼") : "";
+  const th = (k, t, cls) => `<th class="${cls}" data-iv-sort="${k}" style="cursor:pointer" title="Sort">${t}${arrow(k)}</th>`;
+  const opts = (f) => [...new Set(ivBase.map((i) => i[f]).filter(Boolean))]
+    .sort((a, b) => f === "logo" ? (ivInfo.logos || []).indexOf(a) - (ivInfo.logos || []).indexOf(b) : String(a).localeCompare(String(b), undefined, { numeric: true }));
+  const head = `<tr>${th("item", "Item", "")}${ivCols.map(([f, t]) => th(f, t, "sz")).join("")}${th("qty", "Qty", "num")}${th("avg", "Avg price", "num")}${th("value", "Total", "num")}${edit ? `<th class="x"></th>` : ""}</tr>`
+    + `<tr><th><input type="search" id="ivf-item" placeholder="Filter, e.g. ladies" style="width:100%;min-width:140px"></th>`
+    + ivCols.map(([f]) => `<th><select data-ivf="${f}"><option value="">All</option>${opts(f).map((v) => `<option>${esc(v)}</option>`).join("")}</select></th>`).join("")
+    + `<th></th><th></th><th></th>${edit ? "<th></th>" : ""}</tr>`;
+  $("iv-items").innerHTML = `<div class="table-wrap"><table class="sf-tbl or-grid"><thead>${head}</thead><tbody id="iv-rows"></tbody></table></div><div class="oh-total" id="iv-total"></div>`;
+  drawIvRows();
+}
+function drawIvRows() {
+  const picks = [...document.querySelectorAll("[data-ivf]")].filter((el) => el.value).map((el) => [el.dataset.ivf, el.value]);
+  const words2 = ($("ivf-item")?.value || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const top = $("iv-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // A short word (a size like M or XL) must be a whole word, or "m" would
+  // match the m in Uniform; a longer one may be part of a word.
+  const hit = (text, w) => w.length > 3 ? text.includes(w) : text.split(/[^a-z0-9/]+/).includes(w);
+  let rows = ivBase.filter((i) => top.every((w) => hit(`${i.grp} ${i.label}`.toLowerCase(), w))
+    && words2.every((w) => hit(i.item.toLowerCase(), w))
+    && picks.every(([f, v]) => (i[f] || "") === v));
+  if (ivSort.key) {
+    const k = ivSort.key, d = ivSort.dir;
+    const val = (i) => k === "qty" ? i.base_on_hand : k === "avg" ? (i.avg_cost ?? -1) : k === "value" ? (i.value ?? -1) : (i[k] || "");
+    rows = rows.map((r, n) => [r, n]).sort(([a, x], [b, y]) => {
+      if (a.grp !== b.grp) return x - y;
+      const p = val(a), q = val(b);
+      const c = typeof p === "number" ? p - q : String(p).localeCompare(String(q), undefined, { numeric: true });
+      return c * d || x - y;
+    }).map(([r]) => r);
+  }
+  const edit = ivCanManage();
+  const span = 1 + ivCols.length + 3 + (edit ? 1 : 0);
+  let body = "", last = null, sub = 0;
+  const subRow = () => last === null ? "" : `<tr><td colspan="${span - 1 - (edit ? 1 : 0)}" class="muted" style="text-align:right">${esc(last)} total</td><td class="num"><b>P ${money(sub)}</b></td>${edit ? "<td></td>" : ""}</tr>`;
   for (const i of rows) {
     if (i.grp !== last) {
-      last = i.grp;
+      body += subRow();
+      last = i.grp; sub = 0;
       const acct = ivInfo.account_of[i.grp];
-      html += `<div class="muted" style="margin-top:10px;font-weight:600">${esc(i.grp)} <span style="font-weight:400">· charged to ${esc(acct || "no account yet")}</span></div>`;
+      body += `<tr><td colspan="${span}" class="st-group">${esc(i.grp)} <span class="muted" style="font-weight:400">· charged to ${esc(acct || "no account yet")}</span></td></tr>`;
     }
-    const edit = ivCanManage() ? `<button type="button" class="secondary small" data-iv-edit="${i.id}">Edit</button>` : "";
-    html += `<div class="extra"><span style="flex:1 1 220px"><b>${esc(i.label)}</b>${i.note ? ` <span class="muted">· ${esc(i.note)}</span>` : ""}</span>`
-      + `<span>Base holds <b>${fmtQty(i.base_on_hand)}</b>${i.avg_cost != null ? ` <span class="muted">· P ${money(i.avg_cost)} each · P ${money(i.value)}</span>` : ""}</span>${edit}</div>`;
+    sub += i.value || 0;
+    body += `<tr><td><b>${esc(i.item)}</b>${i.note ? `<span class="lt">${esc(i.note)}</span>` : ""}</td>`
+      + ivCols.map(([f]) => `<td class="sz">${esc(i[f] || "")}</td>`).join("")
+      + `<td class="num">${fmtQty(i.base_on_hand)}</td><td class="num">${i.avg_cost != null ? money(i.avg_cost) : "–"}</td><td class="num">${i.value != null ? money(i.value) : "–"}</td>`
+      + (edit ? `<td class="x"><button type="button" class="secondary small" data-iv-edit="${i.id}">Edit</button></td>` : "") + `</tr>`;
   }
+  body += subRow();
+  $("iv-rows").innerHTML = body || `<tr><td colspan="${span}" class="muted">Nothing matches.</td></tr>`;
   const value = rows.reduce((t, i) => t + (i.value || 0), 0);
-  $("iv-items").innerHTML = (html || `<span class="muted">${ivInfo.items.length ? "Nothing matches." : "No inventory items yet."}</span>`)
-    + (rows.length ? `<div class="oh-total"><b>${rows.length} item${rows.length > 1 ? "s" : ""}${grp || words.length || held ? " shown" : ""}</b><b class="oh-total-figure">P ${money(value)}</b></div>` : "");
+  const filtered = rows.length !== ivInfo.items.length;
+  $("iv-total").innerHTML = `<b>${rows.length} item${rows.length === 1 ? "" : "s"}${filtered ? " shown" : ""}</b><b class="oh-total-figure">P ${money(value)}</b>`;
 }
+$("iv-items").addEventListener("input", (ev) => { if (ev.target.id === "ivf-item") drawIvRows(); });
+$("iv-items").addEventListener("change", (ev) => { if (ev.target.dataset.ivf) drawIvRows(); });
+$("iv-items").addEventListener("click", (ev) => {
+  const h = ev.target.closest("[data-iv-sort]");
+  if (!h) return;
+  const k = h.dataset.ivSort;
+  ivSort = ivSort.key === k ? (ivSort.dir > 0 ? { key: k, dir: -1 } : { key: null, dir: 1 }) : { key: k, dir: 1 };
+  // Keep the filters as they were while the head is redrawn.
+  const keep = { item: $("ivf-item")?.value || "", picks: [...document.querySelectorAll("[data-ivf]")].map((el) => [el.dataset.ivf, el.value]) };
+  drawIvItems();
+  $("ivf-item").value = keep.item;
+  for (const [f, v] of keep.picks) { const el = document.querySelector(`[data-ivf="${f}"]`); if (el) el.value = v; }
+  drawIvRows();
+});
 ["iv-group", "iv-held"].forEach((id) => $(id).addEventListener("change", drawIvItems));
-$("iv-search").addEventListener("input", drawIvItems);
+$("iv-search").addEventListener("input", () => { if ($("iv-rows")) drawIvRows(); else drawIvItems(); });
 function drawIvDrafts() {
   const d = ivInfo?.drafts || [];
   $("iv-drafts").innerHTML = d.length ? "Being put together: " + d.map((x) => `<button type="button" class="secondary small" data-iv-draft="${x.to_location_id}">${esc(ivCampName(x.to_location_id))} · ${x.inventory_issue_lines?.[0]?.count ?? 0} lines</button>`).join(" ") : "";
