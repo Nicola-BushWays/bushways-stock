@@ -374,7 +374,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-30c</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-30d</p>
 </header>
 
 <main>
@@ -1197,7 +1197,8 @@
   <div class="modal">
     <h3>Add an item to send</h3>
     <div class="muted" id="ivm-to"></div>
-    <div class="field"><label for="ivm-search">Item</label><input type="search" id="ivm-search" placeholder="e.g. dinner plate"><div class="pick-list" id="ivm-list"></div></div>
+    <div class="field"><label for="ivm-grp">Group</label><select id="ivm-grp"></select></div>
+    <div class="field"><label for="ivm-search">Item</label><input type="search" id="ivm-search" placeholder="Narrow it down, e.g. ladies M"><div class="pick-list" id="ivm-list"></div></div>
     <div class="field"><label for="ivm-qty">How many</label><input type="text" id="ivm-qty" inputmode="decimal" class="rc-qty"></div>
     <div id="ivm-error"></div>
     <div class="buttons">
@@ -6142,16 +6143,34 @@ $("iv-add").addEventListener("click", () => {
   if (!to) return;
   ivPick = null;
   $("ivm-to").textContent = `Going to ${ivCampName(to)}. Only what Base holds is listed.`;
-  $("ivm-search").value = ""; $("ivm-qty").value = ""; $("ivm-list").innerHTML = ""; $("ivm-error").innerHTML = "";
+  // Group first, so the list is short (Nicola, 2026-12-30). Only groups Base
+  // holds something in, with how many items; the last group chosen is kept,
+  // for sending several uniform items in a row.
+  const held = ivInfo.items.filter((i) => i.base_on_hand > 0);
+  const n = (g) => held.filter((i) => i.grp === g).length;
+  const groups = ivInfo.groups.filter((g) => n(g));
+  const keep = $("ivm-grp").value;
+  $("ivm-grp").innerHTML = `<option value="">Choose the group…</option>` + groups.map((g) => `<option value="${esc(g)}">${esc(g)} (${n(g)})</option>`).join("");
+  $("ivm-grp").value = groups.includes(keep) ? keep : "";
+  $("ivm-search").value = ""; $("ivm-qty").value = ""; $("ivm-error").innerHTML = "";
+  drawIvmList();
   openModal("iv-add-modal");
-  $("ivm-search").focus();
+  ($("ivm-grp").value ? $("ivm-search") : $("ivm-grp")).focus();
 });
-$("ivm-search").addEventListener("input", () => {
+// Everything Base holds in the group, narrowed by the words typed (a short
+// word such as a size must be a whole word, as on the sheet). With no group,
+// typing still searches every group.
+function drawIvmList() {
+  const grp = $("ivm-grp").value;
   const words = $("ivm-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = !words.length ? [] : ivInfo.items.filter((i) => i.base_on_hand > 0 && words.every((w) => `${i.grp} ${i.label}`.toLowerCase().includes(w))).slice(0, 20);
-  $("ivm-list").innerHTML = hits.map((i) => `<button type="button" class="secondary" data-ivm-item="${i.id}" aria-pressed="${ivPick?.id === i.id}">${esc(i.label)} <span class="muted">· ${esc(i.grp)} · Base holds ${fmtQty(i.base_on_hand)}</span></button>`).join("")
-    || (words.length ? `<span class="muted">Base doesn't hold anything matching that.</span>` : "");
-});
+  const hit = (text, w) => w.length > 3 ? text.includes(w) : text.split(/[^a-z0-9/]+/).includes(w);
+  const hits = !grp && !words.length ? [] : ivInfo.items.filter((i) => i.base_on_hand > 0 && (!grp || i.grp === grp)
+    && words.every((w) => hit(`${i.grp} ${i.label}`.toLowerCase(), w))).slice(0, 300);
+  $("ivm-list").innerHTML = hits.map((i) => `<button type="button" class="secondary" data-ivm-item="${i.id}" aria-pressed="${ivPick?.id === i.id}">${esc(i.label)} <span class="muted">·${grp ? "" : ` ${esc(i.grp)} ·`} Base holds ${fmtQty(i.base_on_hand)}</span></button>`).join("")
+    || (grp || words.length ? `<span class="muted">Base doesn't hold anything matching that.</span>` : `<span class="muted">Choose the group, or type to search them all.</span>`);
+}
+$("ivm-grp").addEventListener("change", () => { ivPick = null; drawIvmList(); $("ivm-search").focus(); });
+$("ivm-search").addEventListener("input", drawIvmList);
 $("ivm-list").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-ivm-item]");
   if (!b) return;
