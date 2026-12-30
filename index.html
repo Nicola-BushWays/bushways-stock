@@ -291,6 +291,7 @@
   .oh-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-top: 8px; padding: 10px 12px; border: 2px solid var(--sand); border-radius: 6px; background: var(--offwhite); }
   .oh-total-figure { font-size: 18px; color: var(--forest); white-space: nowrap; font-variant-numeric: tabular-nums; }
   table.grid col.c-size { width: 90px; } table.grid col.c-num { width: 100px; } table.grid col.c-dmg { width: 34%; }
+  .thumb.iv-thumb { width: 40px; height: 40px; float: right; margin-left: 6px; }
   .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid var(--sand); cursor: zoom-in; vertical-align: middle; }
   .st-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--sand); }
   .st-line .st-name { flex: 1; min-width: 0; }
@@ -374,7 +375,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-30d</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-30e</p>
 </header>
 
 <main>
@@ -790,9 +791,16 @@
 
    <!-- Inventory (D-066): crockery, linen, kitchen equipment... held at Base, issued to camps -->
    <div id="view-inventory" hidden>
+    <!-- One part at a time, so issuing isn't below 245 items (Nicola, 2026-12-30). -->
+    <div class="filters" id="iv-parts" style="margin-bottom:12px">
+      <button type="button" class="secondary" data-iv-part="base" aria-pressed="true">Inventory at Base</button>
+      <button type="button" class="secondary" data-iv-part="issue" aria-pressed="false">Issue to a camp or person</button>
+      <button type="button" class="secondary" data-iv-part="month" aria-pressed="false">Issued by month</button>
+    </div>
+    <div id="iv-part-base">
     <section class="card">
-      <h2>Inventory at Base</h2>
-      <p class="muted">Crockery, cutlery, glassware, servingware, kitchen and game drive equipment, linen, accessories and uniform. Kept apart from food, bar and cleaning: none of it shows on a weekly count, an order or a load sheet. Values are Base's average cost in pula, excluding VAT.</p>
+      <h2 id="iv-base-title">Inventory at Base</h2>
+      <p class="muted" id="iv-base-note">Crockery, cutlery, glassware, servingware, kitchen and game drive equipment, linen, accessories and uniform. Kept apart from food, bar and cleaning: none of it shows on a weekly count, an order or a load sheet. Values are Base's average cost in pula, excluding VAT.</p>
       <div class="row">
         <div><label for="iv-group">Group</label><select id="iv-group"><option value="">All groups</option></select></div>
         <div><label for="iv-search">Find</label><input type="search" id="iv-search" placeholder="Any word, e.g. ladies olive M"></div>
@@ -803,13 +811,23 @@
       <div id="iv-items" style="margin-top:10px"><span class="muted">Loading…</span></div>
       <div id="iv-help" hidden><span id="iv-help-text" style="flex:1"></span><button type="button" class="secondary small" id="iv-help-close">Close</button></div>
     </section>
+    </div>
+    <div id="iv-part-issue" hidden>
     <section class="card">
-      <h2>Issue to a camp</h2>
-      <p class="muted">Choose the camp, add what is going, then Issue: it leaves Base at its average cost and is charged to that camp's account for each item's group (Kitchen Equipment, Softs or Uniform).</p>
-      <div class="row">
-        <div><label for="iv-camp">Camp</label><select id="iv-camp"><option value="">Choose…</option></select></div>
-        <div><button type="button" class="secondary" id="iv-add" hidden>+ Add an item</button></div>
+      <h2>Issue to a camp or a person</h2>
+      <p class="muted">Choose the camp, or the person for uniform, add what is going, then Issue: it leaves Base at its average cost and is charged to the camp's account for each item's group (Kitchen Equipment, Softs or Uniform). Uniform given to a person is charged to the Uniform account of the camp on their staff record, and does not come back.</p>
+      <div class="filters" id="iv-to" style="margin:8px 0">
+        <button type="button" class="secondary" data-iv-to="camp" aria-pressed="true">To a camp</button>
+        <button type="button" class="secondary" data-iv-to="person" aria-pressed="false">Uniform to a person</button>
       </div>
+      <div class="row" id="iv-camp-box">
+        <div><label for="iv-camp">Camp</label><select id="iv-camp"><option value="">Choose…</option></select></div>
+      </div>
+      <div id="iv-person-box" hidden>
+        <div class="field"><label for="iv-person-search">Person</label><input type="search" id="iv-person-search" placeholder="Type their name"><div class="pick-list" id="iv-person-list"></div></div>
+        <div id="iv-person-chosen"></div>
+      </div>
+      <div class="row"><div><button type="button" class="secondary" id="iv-add" hidden>+ Add an item</button></div></div>
       <div class="muted" id="iv-drafts" style="margin-top:8px"></div>
     </section>
     <section class="card" id="iv-card" hidden>
@@ -823,6 +841,12 @@
       <div id="iv-action-error"></div>
     </section>
     <section class="card">
+      <h2>Issued</h2>
+      <div class="recent-list" id="iv-list"><span class="muted">Loading…</span></div>
+    </section>
+    </div>
+    <div id="iv-part-month" hidden>
+    <section class="card">
       <h2>Issued to camps by month</h2>
       <p class="muted">The value issued to each camp in a month, by account, for the journal. Pula, excluding VAT.</p>
       <div class="row"><div><label for="ivr-month">Month</label><input type="text" id="ivr-month" placeholder="2027-01" inputmode="numeric" class="rc-qty" style="width:110px"></div>
@@ -830,10 +854,7 @@
         <div><button type="button" class="secondary small" id="ivr-excel">Download Excel</button></div></div>
       <div class="creator-list" id="ivr-list" style="margin-top:10px"></div>
     </section>
-    <section class="card">
-      <h2>Issued</h2>
-      <div class="recent-list" id="iv-list"><span class="muted">Loading…</span></div>
-    </section>
+    </div>
    </div>
 
    <!-- The monthly stock sheet: a camp's month in the layout of Base's Excel -->
@@ -1183,6 +1204,9 @@
     <div class="field"><label for="ivi-size">Size</label><input type="text" id="ivi-size" placeholder="e.g. 26cm"></div>
     <div class="field"><label for="ivi-colour">Colour</label><input type="text" id="ivi-colour" placeholder="e.g. White"></div>
     <div class="field"><label for="ivi-note">Note</label><input type="text" id="ivi-note"></div>
+    <div class="field" id="ivi-photo-box" hidden><label>Reference photo</label>
+      <div class="muted">So everyone knows which one is meant. Not for linen or uniform.</div>
+      <span id="ivi-photo-btns"><button type="button" class="secondary small" data-ivi-photo="1">Take photo</button> <button type="button" class="secondary small" data-ivi-photo="0">From gallery</button></span> <span id="ivi-photo"></span></div>
     <div id="ivi-error"></div>
     <div class="buttons">
       <button type="button" class="secondary" id="ivi-retire" hidden>Retire item</button>
@@ -1642,7 +1666,7 @@ function startApp() {
   const acc = session.person.access || {};
   const has = (...fns) => fns.some((f) => acc[f]);
   const TAB_FNS = { invoices: ["invoices"], loads: ["load_sheets"], receive: ["receiving", "correct_delivery"], returns: ["returns", "decide_returns"],
-    transfers: ["transfers"], inventory: ["inventory"], sheet: ["sheets"], take: ["stock_take", "approve_count"], orders: ["orders"], safaris: ["safaris"], stock: ["stock_list", "on_hand"] };
+    transfers: ["transfers"], inventory: ["inventory", "uniform"], sheet: ["sheets"], take: ["stock_take", "approve_count"], orders: ["orders"], safaris: ["safaris"], stock: ["stock_list", "on_hand"] };
   for (const [tab, fns] of Object.entries(TAB_FNS)) document.querySelector(`[data-tab="${tab}"]`).hidden = !has(...fns);
   // Office use (D-065): the Transfers tick at Bush Ways Base, worked out by the server.
   $("tab-office").hidden = !session.person.office_use;
@@ -5948,6 +5972,8 @@ $("ofr-show").addEventListener("click", drawOfReport);
 // apart from food, bar and cleaning. One draft per camp; Issue takes it out of
 // Base at average cost and charges the camp's account for each item's group.
 let ivInfo = null, ivSheet = null, ivPick = null, ivEditing = null;
+// Issuing to a camp, or uniform to a person (Nicola, 2026-12-30).
+let ivMode = "camp", ivPerson = null, ivPeople = null;
 const ivCanManage = () => !!ivInfo?.can_manage;
 const ivDay = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const ivCampName = (id) => (ivInfo?.camps || []).find((c) => c.id === id)?.name || "";
@@ -5962,11 +5988,17 @@ async function loadInventory() {
     c.innerHTML = `<option value="">Choose…</option>` + ivInfo.camps.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
     c.value = keepC;
     $("iv-new").hidden = !ivCanManage();
-    $("iv-add").hidden = !ivCanManage() || !c.value;
+    ivAddShown();
+    // The Uniform tick (Peggy): uniform only, no monthly report.
+    const uni = !!ivInfo.uniform_only;
+    $("iv-base-title").textContent = uni ? "Uniform at Base" : "Inventory at Base";
+    $("iv-base-note").hidden = uni;
+    document.querySelector('#iv-parts [data-iv-part="base"]').textContent = uni ? "Uniform at Base" : "Inventory at Base";
+    document.querySelector('#iv-parts [data-iv-part="month"]').hidden = uni;
     drawIvItems();
     drawIvDrafts();
     drawIvList();
-    if (!$("ivr-month").value) { $("ivr-month").value = isoToday().slice(0, 7); drawIvReport(); }
+    if (!uni && !$("ivr-month").value) { $("ivr-month").value = isoToday().slice(0, 7); drawIvReport(); }
   } catch (e) { $("iv-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 // Base's inventory as a table, like a stock sheet in Excel (Nicola,
@@ -6047,7 +6079,8 @@ function drawIvRows() {
     sub += i.value || 0;
     // On a phone the Edit column is left out and the button sits under the name.
     const btn = (cls) => `<button type="button" class="secondary small ${cls}" data-iv-edit="${i.id}">Edit</button>`;
-    body += `<tr><td><b>${esc(i.item)}</b>${i.note ? `<span class="lt">${esc(i.note)}</span>` : ""}${edit ? btn("iv-edit-in") : ""}</td>`
+    const pic = i.photo_url ? `<img class="thumb iv-thumb" src="${esc(i.photo_url)}" data-photo-url="${esc(i.photo_url)}" alt="Photo" loading="lazy">` : "";
+    body += `<tr><td>${pic}<b>${esc(i.item)}</b>${i.note ? `<span class="lt">${esc(i.note)}</span>` : ""}${edit ? btn("iv-edit-in") : ""}</td>`
       + ivCols.map(([f]) => `<td class="ivd ivc-${f}">${esc(i[f] || "")}</td>`).join("")
       + `<td class="num">${fmtQty(i.base_on_hand)}</td><td class="num">${i.avg_cost != null ? money(i.avg_cost) : "–"}</td><td class="num">${i.value != null ? money(i.value) : "–"}</td>`
       + (edit ? `<td class="x ivc-edit">${btn("")}</td>` : "") + `</tr>`;
@@ -6058,10 +6091,21 @@ function drawIvRows() {
   const filtered = rows.length !== ivInfo.items.length;
   $("iv-total").innerHTML = `<b>${rows.length} item${rows.length === 1 ? "" : "s"}${filtered ? " shown" : ""}</b><b class="oh-total-figure">P ${money(value)}</b>`;
 }
+$("iv-parts").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-iv-part]");
+  if (b) ivShowPart(b.dataset.ivPart);
+});
+function ivShowPart(part) {
+  for (const p of ["base", "issue", "month"]) $("iv-part-" + p).hidden = p !== part;
+  document.querySelectorAll("#iv-parts [data-iv-part]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.ivPart === part));
+  window.scrollTo(0, 0);
+}
 $("iv-help-close").addEventListener("click", () => { $("iv-help").hidden = true; });
 $("iv-items").addEventListener("input", (ev) => { if (ev.target.id === "ivf-item") drawIvRows(); });
 $("iv-items").addEventListener("change", (ev) => { if (ev.target.dataset.ivf) drawIvRows(); });
 $("iv-items").addEventListener("click", (ev) => {
+  const ph = ev.target.closest("[data-photo-url]");
+  if (ph) { openViewer(ph.dataset.photoUrl); return; }
   const q = ev.target.closest("[data-iv-help]");
   if (q) {
     ev.stopPropagation();
@@ -6082,28 +6126,96 @@ $("iv-items").addEventListener("click", (ev) => {
 });
 ["iv-group", "iv-held"].forEach((id) => $(id).addEventListener("change", drawIvItems));
 $("iv-search").addEventListener("input", () => { if ($("iv-rows")) drawIvRows(); else drawIvItems(); });
+// Who an issue is going to, as words: a person and their camp, or a camp.
+const ivToName = (x) => x.to_person_id ? `${x.person?.name || "a person"} (${ivCampName(x.to_location_id) || "Base"})` : ivCampName(x.to_location_id);
+function ivAddShown() {
+  $("iv-add").hidden = !ivCanManage() || !(ivMode === "person" ? ivPerson?.location_id : $("iv-camp").value);
+}
 function drawIvDrafts() {
   const d = ivInfo?.drafts || [];
-  $("iv-drafts").innerHTML = d.length ? "Being put together: " + d.map((x) => `<button type="button" class="secondary small" data-iv-draft="${x.to_location_id}">${esc(ivCampName(x.to_location_id))} · ${x.inventory_issue_lines?.[0]?.count ?? 0} lines</button>`).join(" ") : "";
+  $("iv-drafts").innerHTML = d.length ? "Being put together: " + d.map((x) => `<button type="button" class="secondary small" data-iv-draft="${x.id}">${esc(ivToName(x))} · ${x.inventory_issue_lines?.[0]?.count ?? 0} lines</button>`).join(" ") : "";
 }
-$("iv-drafts").addEventListener("click", (ev) => {
+$("iv-drafts").addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-iv-draft]");
   if (!b) return;
-  $("iv-camp").value = b.dataset.ivDraft;
-  ivCampChosen();
+  const d = (ivInfo?.drafts || []).find((x) => x.id === b.dataset.ivDraft);
+  if (!d) return;
+  if (d.to_person_id) {
+    await ivSetMode("person");
+    ivChoosePerson((ivPeople || []).find((p) => p.id === d.to_person_id) || { id: d.to_person_id, name: d.person?.name || "", camp: ivCampName(d.to_location_id), location_id: d.to_location_id });
+  } else {
+    await ivSetMode("camp");
+    $("iv-camp").value = d.to_location_id;
+    ivCampChosen();
+  }
 });
+// The draft for what is chosen now: the camp's own (not a person's), or the person's.
+const ivDraftNow = () => (ivInfo?.drafts || []).find((x) => ivMode === "person"
+  ? ivPerson && x.to_person_id === ivPerson.id
+  : !x.to_person_id && x.to_location_id === $("iv-camp").value);
 async function ivCampChosen() {
-  const to = $("iv-camp").value;
-  $("iv-add").hidden = !ivCanManage() || !to;
-  const d = (ivInfo?.drafts || []).find((x) => x.to_location_id === to);
+  ivAddShown();
+  const d = ivDraftNow();
   if (!d) { drawIvSheet(null); return; }
   try { drawIvSheet(await api("inventory_issue", { query: `&id=${d.id}` })); }
   catch (e) { $("iv-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 $("iv-camp").addEventListener("change", ivCampChosen);
+// To a camp, or uniform to a person.
+async function ivSetMode(mode) {
+  ivMode = mode;
+  document.querySelectorAll("#iv-to [data-iv-to]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.ivTo === mode));
+  $("iv-camp-box").hidden = mode !== "camp";
+  $("iv-person-box").hidden = mode !== "person";
+  if (mode === "person" && !ivPeople) {
+    $("iv-person-list").innerHTML = `<span class="muted">Loading…</span>`;
+    try { ivPeople = (await api("inventory_people")).people; drawIvPeople(); }
+    catch (e) { $("iv-person-list").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  }
+  if (mode === "person") $("iv-person-search").focus();
+  ivCampChosen();
+}
+$("iv-to").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-iv-to]");
+  if (b && b.dataset.ivTo !== ivMode) ivSetMode(b.dataset.ivTo);
+});
+function drawIvPeople() {
+  const words = $("iv-person-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!ivPeople) return;
+  if (!words.length) { $("iv-person-list").innerHTML = ""; return; }
+  const hits = ivPeople.filter((p) => words.every((w) => `${p.name} ${p.camp || ""}`.toLowerCase().includes(w))).slice(0, 30);
+  $("iv-person-list").innerHTML = hits.map((p) => `<button type="button" class="secondary" data-iv-person="${p.id}" aria-pressed="${ivPerson?.id === p.id}">${esc(p.name)} <span class="muted">· ${esc(p.camp || "no camp on their record")}</span></button>`).join("")
+    || `<span class="muted">Nobody by that name.</span>`;
+}
+$("iv-person-search").addEventListener("input", drawIvPeople);
+$("iv-person-list").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-iv-person]");
+  if (b) ivChoosePerson(ivPeople.find((p) => p.id === b.dataset.ivPerson));
+});
+// A person chosen: their camp (who is charged) and the uniform they have
+// had, so it can be checked by hand (no allowance is set yet).
+async function ivChoosePerson(p) {
+  ivPerson = p || null;
+  $("iv-person-search").value = "";
+  $("iv-person-list").innerHTML = "";
+  ivCampChosen();
+  if (!p) { $("iv-person-chosen").innerHTML = ""; return; }
+  const head = `<div class="extra"><span style="flex:1 1 200px"><b>${esc(p.name)}</b> <span class="muted">· ${p.camp ? `charged to ${esc(p.camp)}` : "no camp on their staff record, so this can't be issued yet"}</span></span><button type="button" class="secondary small" id="iv-person-clear">Change person</button></div>`;
+  $("iv-person-chosen").innerHTML = head + `<div class="muted">Loading the uniform they have had…</div>`;
+  try {
+    const h = await api("inventory_person", { query: `&id=${p.id}` });
+    if (ivPerson?.id !== p.id) return;
+    $("iv-person-chosen").innerHTML = head + (h.lines.length
+      ? `<div class="muted" style="margin-top:6px">Uniform they have had:</div>` + h.lines.map((l) => `<div class="extra"><span style="flex:1 1 200px">${fmtQty(l.quantity)} × ${esc(l.label)}</span><span class="muted">${ivDay(l.issued_on)} · issue ${l.issue}</span></div>`).join("")
+      : `<div class="muted" style="margin-top:6px">No uniform issued to them through this page yet.</div>`);
+  } catch (e) { $("iv-person-chosen").innerHTML = head + `<div class="error">${esc(e.message)}</div>`; }
+}
+$("iv-person-chosen").addEventListener("click", (ev) => {
+  if (ev.target.id === "iv-person-clear") { ivChoosePerson(null); $("iv-person-search").focus(); }
+});
 function drawIvList() {
-  $("iv-list").innerHTML = (ivInfo.issued || []).map((i) => `<button type="button" class="secondary rc-done" data-iv-open="${i.id}">Inventory issue ${i.number} · ${esc(ivCampName(i.to_location_id))} · ${ivDay(i.issued_on)}<span class="rc-sub">${i.inventory_issue_lines?.[0]?.count ?? 0} lines · issued by ${esc(i.issuer?.name || "")} · ${esc(monthName(i.period))}</span></button>`).join("")
-    || `<span class="muted">Nothing issued to a camp yet.</span>`;
+  $("iv-list").innerHTML = (ivInfo.issued || []).map((i) => `<button type="button" class="secondary rc-done" data-iv-open="${i.id}">Inventory issue ${i.number} · ${esc(ivToName(i))} · ${ivDay(i.issued_on)}<span class="rc-sub">${i.inventory_issue_lines?.[0]?.count ?? 0} lines · issued by ${esc(i.issuer?.name || "")} · ${esc(monthName(i.period))}</span></button>`).join("")
+    || `<span class="muted">Nothing issued yet.</span>`;
 }
 $("iv-list").addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-iv-open]");
@@ -6115,9 +6227,11 @@ function drawIvSheet(data) {
   ivSheet = data;
   $("iv-action-error").innerHTML = "";
   if (!data || !data.issue) { $("iv-card").hidden = true; return; }
-  const i = data.issue, draft = i.status === "draft", to = i.to?.name || ivCampName(i.to_location_id);
+  const i = data.issue, draft = i.status === "draft", camp = i.to?.name || ivCampName(i.to_location_id);
+  // To a person: their name, and the camp charged.
+  const to = i.to_person_id ? `${i.person?.name || "the person"} (${camp})` : camp;
   $("iv-card").hidden = false;
-  $("iv-title").textContent = draft ? `Inventory to ${to} · being put together` : `Inventory issue ${i.number} · ${to}`;
+  $("iv-title").textContent = draft ? `${i.to_person_id ? "Uniform" : "Inventory"} to ${to} · being put together` : `Inventory issue ${i.number} · ${to}`;
   $("iv-meta").textContent = draft ? `Started by ${i.creator?.name || ""}.`
     : `Issued ${new Date(i.issued_on + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} by ${i.issuer?.name || ""}, booked to ${monthName(i.period)}. Value P ${money(data.value)} excl VAT.`;
   $("iv-lines").innerHTML = data.lines.map((l) => {
@@ -6134,24 +6248,26 @@ function drawIvSheet(data) {
     if (!$("iv-date").value || $("iv-date").value < first || $("iv-date").value > t) $("iv-date").value = t;
   }
   $("iv-bar").innerHTML = draft && ivCanManage()
-    ? `<button type="button" id="iv-issue" ${data.lines.length ? "" : "disabled"}>Issue to ${esc(to)}</button><button type="button" class="secondary" id="iv-discard">Discard</button><span class="muted">Issuing takes these out of Base, charges ${esc(to)}, and locks the list.</span>`
+    ? `<button type="button" id="iv-issue" ${data.lines.length ? "" : "disabled"}>Issue to ${esc(to)}</button><button type="button" class="secondary" id="iv-discard">Discard</button><span class="muted">Issuing takes these out of Base, charges ${esc(camp)}, and locks the list.</span>`
     : draft ? `<span class="muted">Being put together by Base.</span>`
     : `<span class="chip matched" style="font-size:14px;padding:4px 12px">Issued ✓</span>`;
 }
 $("iv-add").addEventListener("click", () => {
   const to = $("iv-camp").value;
-  if (!to) return;
+  if (ivMode === "person" ? !ivPerson : !to) return;
   ivPick = null;
-  $("ivm-to").textContent = `Going to ${ivCampName(to)}. Only what Base holds is listed.`;
+  $("ivm-to").textContent = ivMode === "person"
+    ? `Going to ${ivPerson.name}, charged to ${ivPerson.camp || "their camp"}. Uniform only; only what Base holds is listed.`
+    : `Going to ${ivCampName(to)}. Only what Base holds is listed.`;
   // Group first, so the list is short (Nicola, 2026-12-30). Only groups Base
   // holds something in, with how many items; the last group chosen is kept,
   // for sending several uniform items in a row.
   const held = ivInfo.items.filter((i) => i.base_on_hand > 0);
   const n = (g) => held.filter((i) => i.grp === g).length;
-  const groups = ivInfo.groups.filter((g) => n(g));
+  const groups = ivInfo.groups.filter((g) => n(g) && (ivMode !== "person" || g === "Uniform"));
   const keep = $("ivm-grp").value;
   $("ivm-grp").innerHTML = `<option value="">Choose the group…</option>` + groups.map((g) => `<option value="${esc(g)}">${esc(g)} (${n(g)})</option>`).join("");
-  $("ivm-grp").value = groups.includes(keep) ? keep : "";
+  $("ivm-grp").value = groups.includes(keep) ? keep : groups.length === 1 ? groups[0] : "";
   $("ivm-search").value = ""; $("ivm-qty").value = ""; $("ivm-error").innerHTML = "";
   drawIvmList();
   openModal("iv-add-modal");
@@ -6166,7 +6282,7 @@ function drawIvmList() {
   const hit = (text, w) => w.length > 3 ? text.includes(w) : text.split(/[^a-z0-9/]+/).includes(w);
   const hits = !grp && !words.length ? [] : ivInfo.items.filter((i) => i.base_on_hand > 0 && (!grp || i.grp === grp)
     && words.every((w) => hit(`${i.grp} ${i.label}`.toLowerCase(), w))).slice(0, 300);
-  $("ivm-list").innerHTML = hits.map((i) => `<button type="button" class="secondary" data-ivm-item="${i.id}" aria-pressed="${ivPick?.id === i.id}">${esc(i.label)} <span class="muted">·${grp ? "" : ` ${esc(i.grp)} ·`} Base holds ${fmtQty(i.base_on_hand)}</span></button>`).join("")
+  $("ivm-list").innerHTML = hits.map((i) => `<button type="button" class="secondary" data-ivm-item="${i.id}" aria-pressed="${ivPick?.id === i.id}">${i.photo_url ? `<img class="thumb iv-thumb" src="${esc(i.photo_url)}" alt="" loading="lazy">` : ""}${esc(i.label)} <span class="muted">·${grp ? "" : ` ${esc(i.grp)} ·`} Base holds ${fmtQty(i.base_on_hand)}</span></button>`).join("")
     || (grp || words.length ? `<span class="muted">Base doesn't hold anything matching that.</span>` : `<span class="muted">Choose the group, or type to search them all.</span>`);
 }
 $("ivm-grp").addEventListener("change", () => { ivPick = null; drawIvmList(); $("ivm-search").focus(); });
@@ -6182,7 +6298,8 @@ $("ivm-go").addEventListener("click", async () => {
   if (!ivPick) { $("ivm-error").innerHTML = `<div class="error">Choose the item from the list.</div>`; return; }
   $("ivm-go").disabled = true;
   try {
-    const data = await api("add_inventory_line", { body: { to_location_id: $("iv-camp").value, item_id: ivPick.id, quantity: numText($("ivm-qty").value) } });
+    const to = ivMode === "person" ? { to_person_id: ivPerson.id } : { to_location_id: $("iv-camp").value };
+    const data = await api("add_inventory_line", { body: { ...to, item_id: ivPick.id, quantity: numText($("ivm-qty").value) } });
     closeModals();
     ivInfo = await api("inventory"); drawIvDrafts();
     drawIvSheet(data);
@@ -6196,16 +6313,18 @@ $("iv-lines").addEventListener("click", async (ev) => {
   catch (e) { $("iv-action-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 });
 $("iv-bar").addEventListener("click", async (ev) => {
-  const id = ivSheet?.issue?.id, to = ivSheet?.issue?.to?.name || "";
+  const id = ivSheet?.issue?.id, camp = ivSheet?.issue?.to?.name || "";
+  const to = ivSheet?.issue?.to_person_id ? `${ivSheet.issue.person?.name || ""} (charged to ${camp})` : camp;
   $("iv-action-error").innerHTML = "";
   try {
     if (ev.target.id === "iv-issue") {
       const on = $("iv-date").value;
-      if (!confirm(`Issue these to ${to}, dated ${on}? They leave Base, are charged to ${to} in ${monthName(on.slice(0, 7) + "-01")}, and the list locks.`)) return;
+      if (!confirm(`Issue these to ${to}, dated ${on}? They leave Base, are charged to ${camp} in ${monthName(on.slice(0, 7) + "-01")}, and the list locks.`)) return;
       ev.target.disabled = true;
       drawIvSheet(await api("issue_inventory", { body: { issue_id: id, issued_on: on } }));
       await loadInventory();
-      $("ivr-month").value = on.slice(0, 7); drawIvReport();
+      if (ivMode === "person" && ivPerson) ivChoosePerson(ivPerson);
+      if (!ivInfo.uniform_only) { $("ivr-month").value = on.slice(0, 7); drawIvReport(); }
     }
     if (ev.target.id === "iv-discard") {
       if (!confirm("Discard this list? Nothing has left Base yet.")) return;
@@ -6224,6 +6343,7 @@ function openIvItem(it) {
   $("ivi-grp").value = it?.grp || $("iv-group").value || ivInfo.groups[0];
   $("ivi-logo").innerHTML = `<option value="">No logo</option>` + (ivInfo.logos || []).map((g) => `<option>${esc(g)}</option>`).join("");
   for (const f of ["item", "logo", "make", "style", "size", "colour", "note"]) $("ivi-" + f).value = it?.[f] || "";
+  iviPhoto = null; iviPhotoGone = false;
   ivLogoShown();
   $("ivi-retire").hidden = !it;
   $("ivi-error").innerHTML = "";
@@ -6236,11 +6356,32 @@ $("iv-items").addEventListener("click", (ev) => {
   if (b) openIvItem(ivInfo.items.find((i) => i.id === b.dataset.ivEdit));
 });
 // Logo is for uniform only (Nicola, 2026-12-29); other groups never send one.
+// A reference photo for every group but linen and uniform (Nicola, 2026-12-30).
+let iviPhoto = null, iviPhotoGone = false; // a new photo to send; the old one taken off
 function ivLogoShown() {
   const u = $("ivi-grp").value === "Uniform";
   $("ivi-logo-box").hidden = !u;
   if (!u) $("ivi-logo").value = "";
+  $("ivi-photo-box").hidden = (ivInfo.no_photo || []).includes($("ivi-grp").value);
+  drawIviPhoto();
 }
+function drawIviPhoto() {
+  const url = iviPhoto || (!iviPhotoGone && ivEditing?.photo_url) || null;
+  $("ivi-photo").innerHTML = url ? `<img class="thumb" src="${esc(url)}" data-photo-url="${esc(url)}" alt="Photo"> <button type="button" class="secondary small" id="ivi-photo-remove">Remove</button>` : "";
+}
+$("ivi-photo-btns").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-ivi-photo]");
+  if (!b) return;
+  pickPhoto(b.dataset.iviPhoto === "1", false, async (files) => {
+    try { iviPhoto = await shrink(files[0]); drawIviPhoto(); }
+    catch (e) { $("ivi-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  });
+});
+$("ivi-photo").addEventListener("click", (ev) => {
+  if (ev.target.id === "ivi-photo-remove") { iviPhoto = null; iviPhotoGone = true; drawIviPhoto(); return; }
+  const u = ev.target.closest("[data-photo-url]");
+  if (u) openViewer(u.dataset.photoUrl);
+});
 $("ivi-grp").addEventListener("change", ivLogoShown);
 $("ivi-go").addEventListener("click", async () => {
   $("ivi-error").innerHTML = "";
@@ -6248,6 +6389,8 @@ $("ivi-go").addEventListener("click", async () => {
   try {
     const body = { id: ivEditing?.id || null, grp: $("ivi-grp").value };
     for (const f of ["item", "logo", "make", "style", "size", "colour", "note"]) body[f] = $("ivi-" + f).value;
+    if (iviPhoto) body.photo_data_url = iviPhoto;
+    else if (iviPhotoGone) body.remove_photo = true;
     await api("save_inventory_item", { body });
     closeModals();
     await loadInventory();
