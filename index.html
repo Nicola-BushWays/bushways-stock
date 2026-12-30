@@ -257,6 +257,11 @@
   table.iv-sheet select { max-width: 78px; }
   table.iv-sheet tbody tr:nth-child(even) td:not(.st-group) { background: #faf7f2; }
   table.iv-sheet td.st-group { background: #e8e2d6; }
+  /* Column lines, like a spreadsheet (Nicola, 2026-12-30). */
+  table.iv-sheet th, table.iv-sheet td { border-left: 1px solid #ddd3c3; }
+  @media (min-width: 561px) { table.iv-sheet th, table.iv-sheet td { padding-left: 6px; padding-right: 6px; } }
+  table.iv-sheet th:first-child, table.iv-sheet td:first-child, table.iv-sheet .ivc-edit { border-left: 0; }
+  table.iv-sheet tbody tr:last-child td { border-bottom: 1px solid #ddd3c3; }
   table.iv-sheet button.ivq { padding: 0 5px; font-size: 11px; line-height: 16px; margin-left: 2px; border-radius: 8px; vertical-align: middle; }
   table.iv-sheet button.small { padding: 3px 7px; font-size: 12px; }
   table.iv-sheet .iv-edit-in { display: none; }
@@ -269,7 +274,7 @@
     table.iv-sheet { font-size: 12px; }
     table.iv-sheet td, table.iv-sheet thead th { padding: 4px 2px; }
     table.iv-sheet thead th { white-space: normal; }
-    table.iv-sheet td.ivd { font-size: 11px; }
+    table.iv-sheet td.ivd { font-size: 11px; overflow-wrap: anywhere; }
     table.iv-sheet select { max-width: 44px; font-size: 11px; padding: 2px 0; }
     table.iv-sheet td.num { font-size: 11px; padding-left: 3px; }
     table.iv-sheet #ivf-item { max-width: 64px; }
@@ -369,7 +374,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-30b</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-30c</p>
 </header>
 
 <main>
