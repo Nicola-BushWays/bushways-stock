@@ -375,7 +375,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-30e</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-30f</p>
 </header>
 
 <main>
@@ -796,6 +796,7 @@
       <button type="button" class="secondary" data-iv-part="base" aria-pressed="true">Inventory at Base</button>
       <button type="button" class="secondary" data-iv-part="issue" aria-pressed="false">Issue to a camp or person</button>
       <button type="button" class="secondary" data-iv-part="month" aria-pressed="false">Issued by month</button>
+      <button type="button" class="secondary" data-iv-part="receive" aria-pressed="false">Receive into Base</button>
     </div>
     <div id="iv-part-base">
     <section class="card">
@@ -843,6 +844,34 @@
     <section class="card">
       <h2>Issued</h2>
       <div class="recent-list" id="iv-list"><span class="muted">Loading…</span></div>
+    </section>
+    </div>
+    <div id="iv-part-receive" hidden>
+    <section class="card">
+      <h2>Receive into Base</h2>
+      <p class="muted">Type in an inventory invoice: the supplier, invoice number and date, a photo of it if you like, then each item with how many came and the cost of one excl VAT. Nothing goes into Base until you press Receive; then Base holds them and its average cost takes in the new price. A received invoice is locked.</p>
+      <div class="row"><div><button type="button" class="secondary" id="ivrc-new">+ New receipt</button></div></div>
+      <div class="muted" id="ivrc-drafts" style="margin-top:8px"></div>
+      <div id="ivrc-load-error"></div>
+    </section>
+    <section class="card" id="ivrc-card" hidden>
+      <h2 id="ivrc-title"></h2>
+      <div class="muted" id="ivrc-meta"></div>
+      <div id="ivrc-photo" style="margin-top:6px"></div>
+      <div class="creator-list" id="ivrc-lines" style="margin-top:12px"></div>
+      <div class="row" id="ivrc-tools" style="margin-top:10px">
+        <div><button type="button" class="secondary" id="ivrc-add">+ Add an item</button></div>
+        <div><button type="button" class="secondary" id="ivrc-edit">Change supplier or invoice</button></div>
+      </div>
+      <div class="row" id="ivrc-date-box" style="margin-top:14px">
+        <div><label for="ivrc-date">Date received</label><input type="date" id="ivrc-date"></div>
+      </div>
+      <div class="accept-bar" id="ivrc-bar"></div>
+      <div id="ivrc-error"></div>
+    </section>
+    <section class="card">
+      <h2>Received</h2>
+      <div class="recent-list" id="ivrc-list"><span class="muted">Loading…</span></div>
     </section>
     </div>
     <div id="iv-part-month" hidden>
@@ -1212,6 +1241,44 @@
       <button type="button" class="secondary" id="ivi-retire" hidden>Retire item</button>
       <button type="button" class="secondary" data-close>Cancel</button>
       <button type="button" id="ivi-go">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- A receipt's heading: supplier and invoice (D-068) -->
+<div class="modal-back" id="ivrc-head-modal">
+  <div class="modal">
+    <h3 id="ivrh-title">New receipt</h3>
+    <div class="field"><label for="ivrh-supplier">Supplier</label><input type="text" id="ivrh-supplier" list="ivrh-suppliers" placeholder="e.g. Middle Cast"><datalist id="ivrh-suppliers"></datalist></div>
+    <div class="field"><label for="ivrh-no">Invoice number</label><input type="text" id="ivrh-no"></div>
+    <div class="field"><label for="ivrh-date">Invoice date</label><input type="date" id="ivrh-date"></div>
+    <div class="field"><label for="ivrh-note">Note</label><input type="text" id="ivrh-note"></div>
+    <div class="field"><label>Photo of the invoice</label>
+      <span id="ivrh-photo-btns"><button type="button" class="secondary small" data-ivrh-photo="1">Take photo</button> <button type="button" class="secondary small" data-ivrh-photo="0">From gallery</button></span> <span id="ivrh-photo"></span></div>
+    <div id="ivrh-error"></div>
+    <div class="buttons">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="button" id="ivrh-go">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- A line on a receipt (D-068) -->
+<div class="modal-back" id="ivrc-line-modal">
+  <div class="modal">
+    <h3>Add an item received</h3>
+    <div class="field"><label for="ivrl-grp">Group</label><select id="ivrl-grp"></select></div>
+    <div class="field"><label for="ivrl-search">Item</label><input type="search" id="ivrl-search" placeholder="Narrow it down, e.g. ladies M"><div class="pick-list" id="ivrl-list"></div>
+      <div class="muted" style="margin-top:6px">Not on the list? <button type="button" class="secondary small" id="ivrl-newitem">+ New item</button></div></div>
+    <div class="field"><label for="ivrl-qty">How many came</label><input type="text" id="ivrl-qty" inputmode="decimal" class="rc-qty"></div>
+    <div class="field"><label for="ivrl-each">Cost of one, P</label><input type="text" id="ivrl-each" inputmode="decimal" class="rc-qty">
+      <span class="muted">or line total, P</span> <input type="text" id="ivrl-total" inputmode="decimal" class="rc-qty"></div>
+    <div class="field"><label><input type="checkbox" id="ivrl-vat"> These prices include VAT (14%)</label></div>
+    <div class="muted" id="ivrl-calc"></div>
+    <div id="ivrl-error"></div>
+    <div class="buttons">
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="button" id="ivrl-go">Add</button>
     </div>
   </div>
 </div>
@@ -5995,6 +6062,7 @@ async function loadInventory() {
     $("iv-base-note").hidden = uni;
     document.querySelector('#iv-parts [data-iv-part="base"]').textContent = uni ? "Uniform at Base" : "Inventory at Base";
     document.querySelector('#iv-parts [data-iv-part="month"]').hidden = uni;
+    document.querySelector('#iv-parts [data-iv-part="receive"]').hidden = uni || !ivCanManage();
     drawIvItems();
     drawIvDrafts();
     drawIvList();
@@ -6096,7 +6164,8 @@ $("iv-parts").addEventListener("click", (ev) => {
   if (b) ivShowPart(b.dataset.ivPart);
 });
 function ivShowPart(part) {
-  for (const p of ["base", "issue", "month"]) $("iv-part-" + p).hidden = p !== part;
+  for (const p of ["base", "issue", "month", "receive"]) $("iv-part-" + p).hidden = p !== part;
+  if (part === "receive") loadIvReceipts();
   document.querySelectorAll("#iv-parts [data-iv-part]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.ivPart === part));
   window.scrollTo(0, 0);
 }
@@ -6338,6 +6407,7 @@ $("iv-bar").addEventListener("click", async (ev) => {
 // New item / edit.
 function openIvItem(it) {
   ivEditing = it || null;
+  ivItemForReceipt = false;
   $("ivi-title").textContent = it ? "Edit inventory item" : "New inventory item";
   $("ivi-grp").innerHTML = ivInfo.groups.map((g) => `<option>${esc(g)}</option>`).join("");
   $("ivi-grp").value = it?.grp || $("iv-group").value || ivInfo.groups[0];
@@ -6391,9 +6461,11 @@ $("ivi-go").addEventListener("click", async () => {
     for (const f of ["item", "logo", "make", "style", "size", "colour", "note"]) body[f] = $("ivi-" + f).value;
     if (iviPhoto) body.photo_data_url = iviPhoto;
     else if (iviPhotoGone) body.remove_photo = true;
-    await api("save_inventory_item", { body });
+    const saved = await api("save_inventory_item", { body });
     closeModals();
     await loadInventory();
+    // Made from a receipt's line: back to it, with the new item picked.
+    if (ivItemForReceipt && !ivEditing) { ivItemForReceipt = false; openIvrcLine(ivInfo.items.find((i) => i.id === saved.id)); }
   } catch (e) { $("ivi-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   finally { $("ivi-go").disabled = false; }
 });
@@ -6402,6 +6474,201 @@ $("ivi-retire").addEventListener("click", async () => {
   $("ivi-error").innerHTML = "";
   try { await api("retire_inventory_item", { body: { id: ivEditing.id } }); closeModals(); await loadInventory(); }
   catch (e) { $("ivi-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+});
+
+// Receiving into Base by hand (Nicola, 2026-12-30, D-068).
+let ivrc = null, ivrcInfo = null, ivrlPick = null, ivrhPhoto = null, ivrhPhotoGone = false, ivItemForReceipt = false;
+async function loadIvReceipts() {
+  $("ivrc-load-error").innerHTML = "";
+  try {
+    ivrcInfo = await api("inventory_receipts");
+    $("ivrc-drafts").innerHTML = ivrcInfo.drafts.length ? "Being typed in: " + ivrcInfo.drafts.map((r) => `<button type="button" class="secondary small" data-ivrc-open="${r.id}">${esc(r.supplier)}${r.invoice_no ? " " + esc(r.invoice_no) : ""} · ${r.inventory_receipt_lines?.[0]?.count ?? 0} lines</button>`).join(" ") : "";
+    $("ivrc-list").innerHTML = ivrcInfo.received.map((r) => `<button type="button" class="secondary rc-done" data-ivrc-open="${r.id}">Receipt ${r.number} · ${esc(r.supplier)}${r.invoice_no ? " · invoice " + esc(r.invoice_no) : ""} · ${ivDay(r.received_on)}<span class="rc-sub">${r.inventory_receipt_lines?.[0]?.count ?? 0} lines · received by ${esc(r.receiver?.name || "")}</span></button>`).join("")
+      || `<span class="muted">Nothing received yet.</span>`;
+    const names = [...new Set([...ivrcInfo.drafts, ...ivrcInfo.received].map((r) => r.supplier))].sort();
+    $("ivrh-suppliers").innerHTML = names.map((n) => `<option value="${esc(n)}">`).join("");
+  } catch (e) { $("ivrc-load-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+document.querySelectorAll("#ivrc-drafts, #ivrc-list").forEach((el) => el.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-ivrc-open]");
+  if (!b) return;
+  try { drawIvrc(await api("inventory_receipt", { query: `&id=${b.dataset.ivrcOpen}` })); $("ivrc-card").scrollIntoView({ behavior: "smooth" }); }
+  catch (e) { $("ivrc-load-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}));
+function drawIvrc(data) {
+  ivrc = data;
+  $("ivrc-error").innerHTML = "";
+  if (!data || !data.receipt) { $("ivrc-card").hidden = true; return; }
+  const r = data.receipt, draft = r.status === "draft";
+  $("ivrc-card").hidden = false;
+  $("ivrc-title").textContent = draft ? `Receipt from ${r.supplier} · being typed in` : `Receipt ${r.number} · ${r.supplier}`;
+  const inv = [r.invoice_no ? `Invoice ${r.invoice_no}` : "No invoice number", r.invoice_date ? `dated ${ivDay(r.invoice_date)}` : ""].filter(Boolean).join(" ");
+  $("ivrc-meta").textContent = `${inv}. ` + (draft ? `Started by ${r.creator?.name || ""}.` : `Received ${ivDay(r.received_on)} by ${r.receiver?.name || ""}, booked to ${monthName(r.period)}.`)
+    + ` Value P ${money(data.value)} excl VAT.` + (r.note ? ` ${r.note}` : "");
+  $("ivrc-photo").innerHTML = r.photo_url ? `<img class="thumb" src="${esc(r.photo_url)}" data-photo-url="${esc(r.photo_url)}" alt="Invoice photo">` : "";
+  $("ivrc-lines").innerHTML = data.lines.map((l) => `<div class="extra"><span style="flex:1 1 100%"><b>${fmtQty(l.quantity)} × ${esc(l.label)}</b> <span class="muted">· ${esc(l.inventory_items?.grp || "")} · P ${money(l.unit_cost_excl)} each · P ${money(Number(l.quantity) * Number(l.unit_cost_excl))}</span>`
+    + (draft ? `<div class="actions"><button type="button" class="secondary small" data-ivrc-change="${l.item_id}">Change</button> <button type="button" class="secondary small" data-ivrc-remove="${l.id}">Remove</button></div>` : "") + `</span></div>`).join("")
+    || `<span class="muted">Nothing on it yet. Use + Add an item.</span>`;
+  $("ivrc-tools").hidden = !draft;
+  $("ivrc-date-box").hidden = !draft;
+  if (draft) {
+    const t = isoToday();
+    const first = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
+    $("ivrc-date").min = first; $("ivrc-date").max = t;
+    if (!$("ivrc-date").value || $("ivrc-date").value < first || $("ivrc-date").value > t) $("ivrc-date").value = t;
+  }
+  $("ivrc-bar").innerHTML = draft
+    ? `<button type="button" id="ivrc-receive" ${data.lines.length ? "" : "disabled"}>Receive into Base</button><button type="button" class="secondary" id="ivrc-discard">Discard</button><span class="muted">Receiving puts these into Base at these costs and locks the receipt.</span>`
+    : `<span class="chip matched" style="font-size:14px;padding:4px 12px">Received ✓</span>`;
+}
+$("ivrc-photo").addEventListener("click", (ev) => { const u = ev.target.closest("[data-photo-url]"); if (u) openViewer(u.dataset.photoUrl); });
+// The heading: new, or changed while it is a draft.
+function openIvrcHead(r) {
+  $("ivrh-title").textContent = r ? "Change supplier or invoice" : "New receipt";
+  $("ivrh-supplier").value = r?.supplier || ""; $("ivrh-no").value = r?.invoice_no || "";
+  $("ivrh-date").value = r?.invoice_date || ""; $("ivrh-note").value = r?.note || "";
+  ivrhPhoto = null; ivrhPhotoGone = false; drawIvrhPhoto();
+  $("ivrh-error").innerHTML = "";
+  $("ivrh-go").dataset.id = r?.id || "";
+  openModal("ivrc-head-modal");
+  $("ivrh-supplier").focus();
+}
+function drawIvrhPhoto() {
+  const url = ivrhPhoto || (!ivrhPhotoGone && $("ivrh-go").dataset.id && ivrc?.receipt?.photo_url) || null;
+  $("ivrh-photo").innerHTML = url ? `<img class="thumb" src="${esc(url)}" data-photo-url="${esc(url)}" alt="Photo"> <button type="button" class="secondary small" id="ivrh-photo-remove">Remove</button>` : "";
+}
+$("ivrc-new").addEventListener("click", () => openIvrcHead(null));
+$("ivrc-edit").addEventListener("click", () => openIvrcHead(ivrc?.receipt));
+$("ivrh-photo-btns").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-ivrh-photo]");
+  if (!b) return;
+  pickPhoto(b.dataset.ivrhPhoto === "1", false, async (files) => {
+    try { ivrhPhoto = await shrink(files[0]); drawIvrhPhoto(); }
+    catch (e) { $("ivrh-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  });
+});
+$("ivrh-photo").addEventListener("click", (ev) => {
+  if (ev.target.id === "ivrh-photo-remove") { ivrhPhoto = null; ivrhPhotoGone = true; drawIvrhPhoto(); return; }
+  const u = ev.target.closest("[data-photo-url]");
+  if (u) openViewer(u.dataset.photoUrl);
+});
+$("ivrh-go").addEventListener("click", async () => {
+  $("ivrh-error").innerHTML = "";
+  $("ivrh-go").disabled = true;
+  try {
+    const body = { id: $("ivrh-go").dataset.id || null, supplier: $("ivrh-supplier").value, invoice_no: $("ivrh-no").value, invoice_date: $("ivrh-date").value, note: $("ivrh-note").value };
+    if (ivrhPhoto) body.photo_data_url = ivrhPhoto;
+    else if (ivrhPhotoGone) body.remove_photo = true;
+    const data = await api("save_inventory_receipt", { body });
+    closeModals();
+    drawIvrc(data);
+    loadIvReceipts();
+    if (!body.id) openIvrcLine(null);
+  } catch (e) { $("ivrh-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  finally { $("ivrh-go").disabled = false; }
+});
+// A line: group first, then every live item in it (not only what Base holds).
+function openIvrcLine(item) {
+  if (!ivrc?.receipt) return;
+  ivrlPick = item || null;
+  const n = (g) => ivInfo.items.filter((i) => i.grp === g).length;
+  const keep = item?.grp || $("ivrl-grp").value;
+  $("ivrl-grp").innerHTML = `<option value="">Choose the group…</option>` + ivInfo.groups.map((g) => `<option value="${esc(g)}">${esc(g)} (${n(g)})</option>`).join("");
+  $("ivrl-grp").value = ivInfo.groups.includes(keep) ? keep : "";
+  const line = item && ivrc.lines.find((l) => l.item_id === item.id);
+  $("ivrl-search").value = "";
+  $("ivrl-qty").value = line ? line.quantity : "";
+  $("ivrl-each").value = line ? line.unit_cost_excl : ""; $("ivrl-total").value = ""; $("ivrl-vat").checked = false;
+  $("ivrl-error").innerHTML = "";
+  drawIvrlList(); ivrlCalc();
+  openModal("ivrc-line-modal");
+  (item ? $("ivrl-qty") : $("ivrl-grp").value ? $("ivrl-search") : $("ivrl-grp")).focus();
+}
+function drawIvrlList() {
+  const grp = $("ivrl-grp").value;
+  const words = $("ivrl-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (text, w) => w.length > 3 ? text.includes(w) : text.split(/[^a-z0-9/]+/).includes(w);
+  const hits = !grp && !words.length ? [] : ivInfo.items.filter((i) => (!grp || i.grp === grp)
+    && words.every((w) => hit(`${i.grp} ${i.label}`.toLowerCase(), w))).slice(0, 300);
+  if (ivrlPick && !hits.some((i) => i.id === ivrlPick.id)) hits.unshift(ivrlPick);
+  $("ivrl-list").innerHTML = hits.map((i) => `<button type="button" class="secondary" data-ivrl-item="${i.id}" aria-pressed="${ivrlPick?.id === i.id}">${esc(i.label)} <span class="muted">·${grp ? "" : ` ${esc(i.grp)} ·`} Base holds ${fmtQty(i.base_on_hand)}${i.avg_cost != null ? ` at P ${money(i.avg_cost)}` : ""}</span></button>`).join("")
+    || (grp || words.length ? `<span class="muted">Nothing matches. Use + New item below.</span>` : `<span class="muted">Choose the group, or type to search them all.</span>`);
+}
+$("ivrl-grp").addEventListener("change", () => { ivrlPick = null; drawIvrlList(); $("ivrl-search").focus(); });
+$("ivrl-search").addEventListener("input", drawIvrlList);
+$("ivrl-list").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-ivrl-item]");
+  if (!b) return;
+  ivrlPick = ivInfo.items.find((i) => i.id === b.dataset.ivrlItem);
+  document.querySelectorAll("#ivrl-list [data-ivrl-item]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+});
+$("ivrl-newitem").addEventListener("click", () => {
+  const grp = $("ivrl-grp").value;
+  closeModals();
+  openIvItem(null);
+  ivItemForReceipt = true;
+  if (grp) { $("ivi-grp").value = grp; ivLogoShown(); }
+});
+// Cost of one excl VAT, from the cost of one or the line total, less VAT if ticked.
+function ivrlEach() {
+  const q = Number(numText($("ivrl-qty").value)), e = $("ivrl-each").value.trim(), t = $("ivrl-total").value.trim();
+  let each = e !== "" ? Number(numText(e)) : t !== "" && q > 0 ? Number(numText(t)) / q : NaN;
+  if ($("ivrl-vat").checked) each = each / 1.14;
+  return each;
+}
+function ivrlCalc() {
+  const q = Number(numText($("ivrl-qty").value)), each = ivrlEach();
+  $("ivrl-calc").textContent = q > 0 && each >= 0 ? `${fmtQty(q)} at P ${money(each)} each excl VAT = P ${money(q * each)}` : "";
+}
+["ivrl-qty", "ivrl-each", "ivrl-total"].forEach((id) => $(id).addEventListener("input", () => {
+  if (id === "ivrl-each" && $("ivrl-each").value) $("ivrl-total").value = "";
+  if (id === "ivrl-total" && $("ivrl-total").value) $("ivrl-each").value = "";
+  ivrlCalc();
+}));
+$("ivrl-vat").addEventListener("change", ivrlCalc);
+$("ivrc-add").addEventListener("click", () => openIvrcLine(null));
+$("ivrl-go").addEventListener("click", async () => {
+  $("ivrl-error").innerHTML = "";
+  if (!ivrlPick) { $("ivrl-error").innerHTML = `<div class="error">Choose the item from the list.</div>`; return; }
+  const each = ivrlEach();
+  if (!(each >= 0)) { $("ivrl-error").innerHTML = `<div class="error">Give the cost of one, or the line total.</div>`; return; }
+  $("ivrl-go").disabled = true;
+  try {
+    const data = await api("add_inventory_receipt_line", { body: { receipt_id: ivrc.receipt.id, item_id: ivrlPick.id, quantity: numText($("ivrl-qty").value), unit_cost_excl: Math.round(each * 10000) / 10000 } });
+    closeModals();
+    drawIvrc(data);
+    loadIvReceipts();
+  } catch (e) { $("ivrl-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  finally { $("ivrl-go").disabled = false; }
+});
+$("ivrc-lines").addEventListener("click", async (ev) => {
+  const ch = ev.target.closest("[data-ivrc-change]");
+  if (ch) { openIvrcLine(ivInfo.items.find((i) => i.id === ch.dataset.ivrcChange) || null); return; }
+  const rm = ev.target.closest("[data-ivrc-remove]");
+  if (!rm) return;
+  try { drawIvrc(await api("remove_inventory_receipt_line", { body: { line_id: rm.dataset.ivrcRemove } })); loadIvReceipts(); }
+  catch (e) { $("ivrc-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+});
+$("ivrc-bar").addEventListener("click", async (ev) => {
+  const r = ivrc?.receipt;
+  if (!r) return;
+  $("ivrc-error").innerHTML = "";
+  try {
+    if (ev.target.id === "ivrc-receive") {
+      const on = $("ivrc-date").value;
+      if (!confirm(`Receive these from ${r.supplier} into Base, dated ${on}? Base's stock and average cost change, and the receipt locks.`)) return;
+      ev.target.disabled = true;
+      drawIvrc(await api("receive_inventory", { body: { receipt_id: r.id, received_on: on } }));
+      await loadInventory();
+      loadIvReceipts();
+    }
+    if (ev.target.id === "ivrc-discard") {
+      if (!confirm("Discard this receipt? Nothing has gone into Base yet.")) return;
+      await api("discard_inventory_receipt", { body: { receipt_id: r.id } });
+      drawIvrc(null);
+      loadIvReceipts();
+    }
+  } catch (e) { $("ivrc-error").innerHTML = `<div class="error">${esc(e.message)}</div>`; if (ev.target.id === "ivrc-receive") ev.target.disabled = false; }
 });
 
 // The month's report, and its Excel for the journal.
