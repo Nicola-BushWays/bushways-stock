@@ -294,8 +294,15 @@
   .thumb.iv-thumb { width: 40px; height: 40px; float: right; margin-left: 6px; }
   .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid var(--sand); cursor: zoom-in; vertical-align: middle; }
   .st-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--sand); }
+  /* The count sits close to the item's name, so a row reads across at a
+     glance on a laptop (Nicola, 2026-12-30: "too far away from the item
+     name"). On a phone the list is narrower than this anyway. */
+  #st-lines { max-width: 520px; }
+  #st-lines .st-line:nth-child(even) { background: #faf7f2; }
+  #st-lines .st-line { padding-left: 6px; padding-right: 6px; }
+  .st-x { border: 1px solid var(--sand); border-radius: 8px; padding: 8px 10px; margin-top: 8px; max-width: 520px; }
   .st-line .st-name { flex: 1; min-width: 0; }
-  #st-lines .st-line input { width: 84px; max-width: 84px; flex: none; text-align: right; font-size: 18px; padding: 8px; }
+  #st-lines .st-line input { width: 96px; max-width: 96px; min-width: 0; flex: none; text-align: right; font-size: 18px; padding: 8px; }
   .st-line input.bad { border-color: var(--bad); }
   input.rc-qty.bad { border: 2px solid var(--bad); }
   .st-doubt { background: #fff3d6; padding: 8px; border-radius: 6px; }
@@ -375,7 +382,7 @@
 <header>
   <h1>Stock</h1>
   <p>camp-stock · invoices, load sheets, receiving, returns, transfers, stock sheets and stock takes</p>
-  <p id="page-version" style="font-size:11px">Page version 2026-12-30f</p>
+  <p id="page-version" style="font-size:11px">Page version 2026-12-31a</p>
 </header>
 
 <main>
@@ -963,7 +970,20 @@
         <label for="st-add-search">Found something that isn't listed? Search for it</label>
         <input id="st-add-search" autocomplete="off" placeholder="Type part of the name">
         <div class="recent-list" id="st-add-list" style="margin-top:6px"></div>
+        <button type="button" class="secondary" id="st-x-open" style="margin-top:8px">It isn't on the stock list: add it by name</button>
+        <div id="st-x-form" class="extra" style="margin-top:8px;display:block" hidden>
+          <b>Not on the stock list</b>
+          <div class="muted">Write what it is and how many. Base puts it on the right stock item, or makes a new one, before approving.</div>
+          <div class="row" style="margin-top:6px">
+            <div><label for="st-x-what">What it is</label><input id="st-x-what" autocomplete="off" placeholder="e.g. Coconut milk tins"></div>
+            <div><label for="st-x-size">Size</label><input id="st-x-size" autocomplete="off" placeholder="e.g. 400ml"></div>
+            <div><label for="st-x-qty">How many</label><input id="st-x-qty" type="text" inputmode="decimal" autocomplete="off"></div>
+          </div>
+          <button type="button" class="primary" id="st-x-add" style="margin-top:8px">Add it to the count</button>
+          <button type="button" class="secondary" id="st-x-cancel" style="margin-top:8px">Cancel</button>
+        </div>
       </div>
+      <div id="st-extras" style="margin-top:12px"></div>
       <div id="st-actions" style="margin-top:14px"></div>
       <div id="st-error2"></div>
     </section>
@@ -4082,18 +4102,20 @@ $("choose-list").addEventListener("click", async (ev) => {
 // line is null when creating straight from the Stock list (no invoice).
 // importRow is a line of an Excel order (D-055): its words and size fill the
 // form, and the order's camp is ticked.
-async function openCreate(line, importRow = null) {
+async function openCreate(line, importRow = null, takeExtra = null) {
   activeLine = line;
   createStandalone = !line;
   createForImport = importRow;
+  createForExtra = takeExtra;
   $("create-line").innerHTML = line ? lineSummary(line)
     : importRow ? `On the order sheet: <strong>${esc(importRow.name)}</strong>${importRow.size ? " · " + esc(importRow.size) : ""}. Put the name in the house style.`
+    : takeExtra ? `Written on the count: <strong>${esc(takeExtra.description)}</strong>${takeExtra.size ? " · " + esc(takeExtra.size) : ""}, ${esc(fmtQty(Number(takeExtra.quantity)))}. Put the name in the house style. Its count goes onto the new item.`
     : "Straight into the stock list — not from an invoice.";
   $("cr-camps-field").hidden = !!line;
   $("cr-go").textContent = line ? "Create and use this item" : "Create item";
   if (!line) {
     try { await ensureLocations(); } catch { $("create-error").innerHTML = `<div class="error">${NO_CAMPS}</div>`; }
-    const tick = importRow ? orData.order.location_id : null;
+    const tick = importRow ? orData.order.location_id : takeExtra ? stData.take.location_id : null;
     $("cr-camps").innerHTML = locations.map((l) =>
       `<label style="display:inline-flex;gap:4px;align-items:center;font-weight:400;margin-right:10px"><input type="checkbox" value="${l.id}"${l.id === tick ? " checked" : ""}> ${esc(l.name)}</label>`).join("");
   }
@@ -4105,15 +4127,17 @@ async function openCreate(line, importRow = null) {
   const guessCat = ((line && line.match_path) || "").split(" / ")[1];
   $("cr-sheet").innerHTML = sheets.map((s) => `<option ${s === guessSheet ? "selected" : ""}>${esc(s)}</option>`).join("");
   fillCategories(guessCat);
-  $("cr-name").value = importRow ? importRow.name.charAt(0).toUpperCase() + importRow.name.slice(1).toLowerCase() : "";
+  const typed = importRow?.name || takeExtra?.description || "";
+  $("cr-name").value = typed ? typed.charAt(0).toUpperCase() + typed.slice(1).toLowerCase() : "";
   $("cr-type").value = "fixed_unit";
-  $("cr-size").value = line ? guessSize(line) : importRow?.size || "";
+  $("cr-size").value = line ? guessSize(line) : importRow?.size || takeExtra?.size || "";
   checkName();
   $("cr-name").focus();
   if (line) suggestName(); else $("cr-suggest").innerHTML = "";
 }
 let createStandalone = false;
 let createForImport = null; // the Excel order line the new item is for
+let createForExtra = null;  // the count's not-on-the-list line the new item is for (D-069)
 
 // The most likely name in the house style, filled in for the person to
 // accept or change (Nicola, 2026-10-05), with two alternatives to click.
@@ -4218,7 +4242,10 @@ $("cr-go").addEventListener("click", async () => {
     catalogue = null; // it has a new item now
     closeModals();
     const forRow = createForImport;
-    if (standalone && forRow && orImport?.rows?.includes(forRow)) {
+    const forExtra = createForExtra;
+    if (standalone && forExtra && stData?.extras?.some((x) => x.id === forExtra.id)) {
+      await stDecide(forExtra.id, { stock_item_id: data.created_item.id });
+    } else if (standalone && forRow && orImport?.rows?.includes(forRow)) {
       const it = data.created_item;
       const ticked = [...document.querySelectorAll("#cr-camps input:checked")].some((c) => c.value === orData.order.location_id);
       orImport.items.push({ id: it.id, name: it.name, size: it.standard_size || "", sheet: it.sheet, category: it.category, ...(ticked ? {} : { off_list: true }) });
@@ -7003,11 +7030,18 @@ function drawTake(data) {
   $("st-top-error").innerHTML = "";
   const counting = t.status === "counting" && data.can_count;
   $("st-tools").hidden = !counting;
-  $("st-add-box").hidden = !counting;
+  // Base approving a month-end count can add a line by name too (D-069);
+  // searching the stock list to add a line is for counting only.
+  const approving = t.status === "submitted" && t.kind === "month_end" && data.office;
+  $("st-add-box").hidden = !counting && !approving;
+  $("st-add-search").hidden = !counting; $("st-add-list").hidden = !counting;
+  document.querySelector('label[for="st-add-search"]').hidden = !counting;
+  $("st-x-form").hidden = true; $("st-x-open").hidden = false;
   drawStSections();
   drawStPhotos();
   drawStCompare();
   drawStLines();
+  drawStExtras();
   drawStActions();
   window.scrollTo(0, 0);
 }
@@ -7120,8 +7154,10 @@ function drawStActions() {
       <button type="button" class="primary" id="st-submit">Hand in the count</button>
       <button type="button" class="secondary" id="st-discard">Discard this count</button>`;
   } else if (take.status === "submitted" && take.kind === "month_end" && office) {
+    const open = (stData.extras || []).filter((x) => x.status === "open").length;
     $("st-actions").innerHTML = `<p class="muted">Approving moves stock to these counts, and the differences become usage on ${esc(stMonthName(take.stock_period))}'s stock sheet.</p>
-      <button type="button" class="primary" id="st-approve">Approve this count</button>
+      ${open ? `<p class="bad"><b>${open} not on the stock list</b> still to decide, above. Approve once each is on a stock item or left out.</p>` : ""}
+      <button type="button" class="primary" id="st-approve"${open ? " disabled" : ""}>Approve this count</button>
       <button type="button" class="secondary" id="st-reopen">Send it back to be recounted</button>`;
   } else $("st-actions").innerHTML = "";
   $("st-error2").innerHTML = "";
@@ -7256,6 +7292,93 @@ async function stReadPhotos(files) {
   say(`Filled in ${filled}, ${doubts} to check, ${blank} left blank on the sheet. Compare them with your sheet before handing in.${sure ? "" : " The stock take number wasn't in one of the photos, so check that page is from this count."}${notes.length ? " " + notes.join(" ") : ""}`);
   if (doubts) { stFilter = "check"; drawStLines(); }
 }
+// Not on the stock list (D-069): typed by name while counting, decided by
+// Base before approving. Never a stock item by itself.
+function drawStExtras() {
+  const { take, office, can_count } = stData;
+  const xs = stData.extras || [];
+  if (!xs.length) { $("st-extras").innerHTML = ""; return; }
+  const counting = take.status === "counting" && can_count;
+  const deciding = take.status === "submitted" && take.kind === "month_end" && office;
+  const label = (x) => `<b>${esc(x.description)}</b>${x.size ? ` · ${esc(x.size)}` : ""} · <b>${fmtQty(Number(x.quantity))}</b>`;
+  const by = (x) => x.adder?.name ? ` <span class="muted">added by ${esc(x.adder.name)}</span>` : "";
+  const rows = xs.map((x) => {
+    if (x.status === "added") return `<div class="st-x">${label(x)}${by(x)}<div class="muted">On ${esc(x.stock_items?.name || "a stock item")}${x.stock_items?.standard_size ? " · " + esc(x.stock_items.standard_size) : ""}${x.decision_note ? ` (${esc(x.decision_note)})` : ""}${x.decider?.name ? `, by ${esc(x.decider.name)}` : ""}.</div></div>`;
+    if (x.status === "left_out") return `<div class="st-x">${label(x)}${by(x)}<div class="muted">Left out${x.decider?.name ? ` by ${esc(x.decider.name)}` : ""}: ${esc(x.decision_note || "")}</div></div>`;
+    if (counting) return `<div class="st-x">${label(x)}${by(x)} <button type="button" class="secondary small" data-st-xremove="${x.id}">Remove</button></div>`;
+    if (!deciding) return `<div class="st-x">${label(x)}${by(x)}<div class="muted">Waiting for Base to put it on a stock item.</div></div>`;
+    return `<div class="st-x" data-st-x="${x.id}">${label(x)}${by(x)}
+      <div style="margin-top:6px"><label for="st-xs-${x.id}">Put it on a stock item</label>
+        <input id="st-xs-${x.id}" data-st-xsearch="${x.id}" autocomplete="off" placeholder="Type part of the name">
+        <div class="recent-list" id="st-xl-${x.id}" data-st-xlist="${x.id}" style="margin-top:6px"></div></div>
+      <div class="filters" style="margin-top:6px">
+        ${session.person.can_create_item ? `<button type="button" class="secondary small" data-st-xnew="${x.id}">Make a new stock item for it</button>` : ""}
+        <button type="button" class="secondary small" data-st-xleave="${x.id}">Leave it out</button>
+      </div></div>`;
+  }).join("");
+  $("st-extras").innerHTML = `<h3 style="margin:0">Not on the stock list (${xs.length})</h3>
+    ${deciding && xs.some((x) => x.status === "open") ? `<div class="muted">Put each on a stock item, make a new one, or leave it out. Its count goes onto that item's line. A new item has no cost until it's priced or an invoice brings one.</div>` : ""}${rows}`;
+}
+$("st-x-open").addEventListener("click", () => {
+  $("st-x-form").hidden = false; $("st-x-open").hidden = true;
+  $("st-x-what").value = $("st-add-search").value.trim(); $("st-x-size").value = ""; $("st-x-qty").value = "";
+  $("st-x-what").focus();
+});
+$("st-x-cancel").addEventListener("click", () => { $("st-x-form").hidden = true; $("st-x-open").hidden = false; });
+$("st-x-add").addEventListener("click", async () => {
+  $("st-error2").innerHTML = "";
+  const q = stNumber($("st-x-qty").value);
+  if (!$("st-x-what").value.trim()) { $("st-error2").innerHTML = `<div class="error">Say what it is.</div>`; return; }
+  if (q === "" || q == null) { $("st-error2").innerHTML = `<div class="error">Enter how many, as a number.</div>`; return; }
+  $("st-x-add").disabled = true;
+  try {
+    if (stData.take.status === "counting") await stFlush();
+    drawTake(await api("add_stock_take_extra", { body: { stock_take_id: stData.take.id, description: $("st-x-what").value.trim(), size: $("st-x-size").value.trim(), quantity: q } }));
+    $("st-add-search").value = ""; $("st-add-list").innerHTML = "";
+    $("st-extras").scrollIntoView({ block: "center" });
+  } catch (e) { $("st-error2").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  $("st-x-add").disabled = false;
+});
+$("st-extras").addEventListener("input", async (ev) => {
+  const id = ev.target.dataset?.stXsearch;
+  if (!id) return;
+  await ensureCatalogue();
+  pickList(`st-xs-${id}`, `st-xl-${id}`, null);
+});
+async function stDecide(extraId, body) {
+  $("st-error2").innerHTML = "";
+  try { drawTake(await api("decide_stock_take_extra", { body: { stock_take_id: stData.take.id, extra_id: extraId, ...body } })); }
+  catch (e) { $("st-error2").innerHTML = `<div class="error">${esc(e.message)}</div>`; $("st-error2").scrollIntoView({ block: "center" }); }
+}
+$("st-extras").addEventListener("click", async (ev) => {
+  const rm = ev.target.closest("[data-st-xremove]");
+  if (rm) {
+    $("st-error2").innerHTML = "";
+    try { await stFlush(); drawTake(await api("remove_stock_take_extra", { body: { stock_take_id: stData.take.id, extra_id: rm.dataset.stXremove } })); }
+    catch (e) { $("st-error2").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+    return;
+  }
+  const pick = ev.target.closest("[data-pick-item]");
+  if (pick) {
+    const id = pick.closest("[data-st-xlist]").dataset.stXlist;
+    const x = stData.extras.find((e) => e.id === id);
+    const it = catalogue.find((i) => i.id === pick.dataset.pickItem);
+    if (!confirm(`Put ${fmtQty(Number(x.quantity))} on ${it ? it.name + (it.standard_size ? " " + it.standard_size : "") : "this item"}?`)) return;
+    return stDecide(id, { stock_item_id: pick.dataset.pickItem });
+  }
+  const leave = ev.target.closest("[data-st-xleave]");
+  if (leave) {
+    const reason = prompt("Why is it left out? (for example: not stock, staff own, counted twice)");
+    if (reason == null) return;
+    if (!reason.trim()) { $("st-error2").innerHTML = `<div class="error">Say why it is left out.</div>`; return; }
+    return stDecide(leave.dataset.stXleave, { leave_out: true, reason: reason.trim() });
+  }
+  const mk = ev.target.closest("[data-st-xnew]");
+  if (mk) {
+    const x = stData.extras.find((e) => e.id === mk.dataset.stXnew);
+    openCreate(null, null, x);
+  }
+});
 $("st-add-search").addEventListener("input", async () => {
   await ensureCatalogue();
   pickList("st-add-search", "st-add-list", null);
